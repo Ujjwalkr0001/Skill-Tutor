@@ -138,7 +138,11 @@ export function generateTutorReply(params: {
   const topic = params.topic.trim() || "this topic";
   const notes = (params.notes ?? "").trim();
   const sentences = extractSentences(notes);
-  const keyTerms = extractKeyTerms(`${topic} ${notes}`, 6);
+  const topicWords = new Set(extractKeyTerms(topic, 6));
+  const noteTerms = extractKeyTerms(notes, 8).filter(
+    (term) => !topicWords.has(term)
+  );
+  const keyTerms = noteTerms.length > 0 ? noteTerms : extractKeyTerms(topic, 6);
   const userMessages = params.messages.filter((m) => m.role === "user");
   const latestUser = userMessages[userMessages.length - 1]?.content.trim() ?? "";
   const turn = userMessages.length;
@@ -302,6 +306,18 @@ export function generateQuizQuestions(params: {
 
   const genericTemplates: Omit<QuizQuestion, "id">[] = [
     {
+      type: "short_answer",
+      concept: `Core mechanism`,
+      prompt: `In 2–3 sentences, explain the core idea of **${topic}** as if you were teaching a classmate who has never heard of it before.`,
+      sampleAnswer:
+        sentences[0] ??
+        `A strong answer defines ${topic}, names its key parts, and explains why it matters.`,
+      hint: `Start with a plain-language definition, then describe one key step or example.`,
+      explanation:
+        sentences[0] ??
+        `Teaching a concept back in simple terms reveals exactly which parts of ${topic} are solid and which need another look.`,
+    },
+    {
       type: "mcq",
       concept: `${topic} fundamentals`,
       prompt: `Which study strategy best shows you truly understand **${topic}** (${params.difficulty})?`,
@@ -314,18 +330,6 @@ export function generateQuizQuestions(params: {
       correctOptionIndex: 0,
       hint: "Think about active recall versus passive review.",
       explanation: `Deep understanding of ${topic} comes from retrieving ideas in your own words and tracing cause-and-effect relationships.`,
-    },
-    {
-      type: "short_answer",
-      concept: `Core mechanism`,
-      prompt: `In 2–3 sentences, explain the core idea of **${topic}** as if you were teaching a classmate who has never heard of it before.`,
-      sampleAnswer:
-        sentences[0] ??
-        `A strong answer defines ${topic}, names its key parts, and explains why it matters.`,
-      hint: `Start with a plain-language definition, then describe one key step or example.`,
-      explanation:
-        sentences[0] ??
-        `Teaching a concept back in simple terms reveals exactly which parts of ${topic} are solid and which need another look.`,
     },
     {
       type: "short_answer",
