@@ -3,10 +3,12 @@
 import { useState, useSyncExternalStore } from "react";
 import {
   ClipboardCheck,
+  Download,
   FileText,
   Menu,
   MessageSquare,
 } from "lucide-react";
+import { downloadSessionMarkdown } from "@/lib/export";
 import {
   createId,
   createSession,
@@ -245,6 +247,18 @@ export function StudyTutorApp() {
               <option value="intermediate">Intermediate</option>
               <option value="advanced">Advanced</option>
             </select>
+
+            <button
+              type="button"
+              onClick={() =>
+                downloadSessionMarkdown(activeSession, activeConcepts)
+              }
+              title="Export topic, chat, and quiz history as Markdown"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Export</span>
+            </button>
 
             <button
               type="button"
