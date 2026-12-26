@@ -1,5 +1,6 @@
 import type {
   ChatMessage,
+  ConceptCoverage,
   Difficulty,
   QuizQuestion,
   TutorResponseBody,
@@ -123,6 +124,35 @@ function isConfusedOrAskingHint(message: string): boolean {
   );
 }
 
+export function getConceptCoverage(params: {
+  topic: string;
+  notes?: string;
+  messages: Pick<ChatMessage, "role" | "content">[];
+  limit?: number;
+}): ConceptCoverage[] {
+  const topic = params.topic.trim();
+  const notes = (params.notes ?? "").trim();
+  const limit = params.limit ?? 6;
+  const topicWords = new Set(extractKeyTerms(topic, 6));
+  const noteTerms = extractKeyTerms(notes, limit + 4).filter(
+    (term) => !topicWords.has(term)
+  );
+  const terms = (noteTerms.length > 0 ? noteTerms : extractKeyTerms(topic, limit)).slice(
+    0,
+    limit
+  );
+
+  const combinedUserText = params.messages
+    .filter((m) => m.role === "user")
+    .map((m) => m.content.toLowerCase())
+    .join(" ");
+
+  return terms.map((term) => ({
+    term,
+    covered: combinedUserText.includes(term.toLowerCase()),
+  }));
+}
+
 /**
  * Generates a Socratic tutor reply.
  *
@@ -138,11 +168,12 @@ export function generateTutorReply(params: {
   const topic = params.topic.trim() || "this topic";
   const notes = (params.notes ?? "").trim();
   const sentences = extractSentences(notes);
-  const topicWords = new Set(extractKeyTerms(topic, 6));
-  const noteTerms = extractKeyTerms(notes, 8).filter(
-    (term) => !topicWords.has(term)
-  );
-  const keyTerms = noteTerms.length > 0 ? noteTerms : extractKeyTerms(topic, 6);
+  const concepts = getConceptCoverage({
+    topic,
+    notes,
+    messages: params.messages,
+  });
+  const keyTerms = concepts.map((c) => c.term);
   const userMessages = params.messages.filter((m) => m.role === "user");
   const latestUser = userMessages[userMessages.length - 1]?.content.trim() ?? "";
   const turn = userMessages.length;
@@ -159,6 +190,7 @@ export function generateTutorReply(params: {
     return {
       reply: opener,
       followUpQuestion: `In your own words (${depthHint}), what is the main problem or idea that ${topic} is about?`,
+      concepts,
       provider: "local-socratic",
     };
   }
@@ -171,6 +203,7 @@ export function generateTutorReply(params: {
     return {
       reply: hint,
       followUpQuestion: `Using just that clue, how would you describe the role of **${focusTerm}** in one short sentence?`,
+      concepts,
       provider: "local-socratic",
     };
   }
@@ -178,9 +211,9 @@ export function generateTutorReply(params: {
   const matchedTerms = keyTerms.filter((term) =>
     latestUser.toLowerCase().includes(term.toLowerCase())
   );
-  const missingTerms = keyTerms.filter(
-    (term) => !latestUser.toLowerCase().includes(term.toLowerCase())
-  );
+  const missingTerms = concepts
+    .filter((concept) => !concept.covered)
+    .map((concept) => concept.term);
   const nextTerm = missingTerms[0] ?? focusTerm;
   const wordCount = latestUser.split(/\s+/).filter(Boolean).length;
 
@@ -188,6 +221,7 @@ export function generateTutorReply(params: {
     return {
       reply: `You're on the right track by starting with "${latestUser}". Pushing a little further will make this click much more deeply.`,
       followUpQuestion: `Can you expand on that ${depthHint} — specifically, *why* does it happen or how does it connect to **${nextTerm}**?`,
+      concepts,
       provider: "local-socratic",
     };
   }
@@ -217,6 +251,7 @@ export function generateTutorReply(params: {
   const choice = nudgeOptions[(turn - 1) % nudgeOptions.length];
   return {
     ...choice,
+    concepts,
     provider: "local-socratic",
   };
 }

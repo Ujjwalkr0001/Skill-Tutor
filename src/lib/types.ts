@@ -53,9 +53,15 @@ export interface TutorRequestBody {
   messages: Pick<ChatMessage, "role" | "content">[];
 }
 
+export interface ConceptCoverage {
+  term: string;
+  covered: boolean;
+}
+
 export interface TutorResponseBody {
   reply: string;
   followUpQuestion: string;
+  concepts: ConceptCoverage[];
   provider: "local-socratic";
 }
 
