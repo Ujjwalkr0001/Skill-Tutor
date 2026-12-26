@@ -15,6 +15,7 @@ import {
   subscribeSessions,
   updateStoredSessions,
 } from "@/lib/storage";
+import { getConceptCoverage } from "@/lib/tutor-engine";
 import type {
   ChatMessage,
   Difficulty,
@@ -48,6 +49,11 @@ export function StudyTutorApp() {
 
   const activeSession =
     sessions.find((s) => s.id === activeSessionId) ?? sessions[0];
+  const activeConcepts = getConceptCoverage({
+    topic: activeSession.topic,
+    notes: activeSession.notes,
+    messages: activeSession.messages,
+  });
 
   const updateSession = (
     id: string,
@@ -317,6 +323,7 @@ export function StudyTutorApp() {
           <TutorChatPanel
             topic={activeSession.topic}
             messages={activeSession.messages}
+            concepts={activeConcepts}
             loading={chatLoading}
             error={chatError}
             draft={draft}

@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { HelpCircle, Send, Sparkles, Loader2 } from "lucide-react";
-import type { ChatMessage } from "@/lib/types";
+import type { ChatMessage, ConceptCoverage } from "@/lib/types";
+import { ConceptTracker } from "./ConceptTracker";
 import { RichText } from "./RichText";
 
 interface TutorChatPanelProps {
   topic: string;
   messages: ChatMessage[];
+  concepts: ConceptCoverage[];
   loading: boolean;
   error: string | null;
   draft: string;
@@ -25,6 +27,7 @@ const QUICK_PROMPTS = [
 export function TutorChatPanel({
   topic,
   messages,
+  concepts,
   loading,
   error,
   draft,
@@ -55,6 +58,12 @@ export function TutorChatPanel({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <ConceptTracker
+        concepts={concepts}
+        onSelectConcept={(term) =>
+          onDraftChange(`Can you ask me a question about ${term} in ${topic}?`)
+        }
+      />
       <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
         <div className="mx-auto flex max-w-3xl flex-col gap-5">
           {messages.map((msg) => {
