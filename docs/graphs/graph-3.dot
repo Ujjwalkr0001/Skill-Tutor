@@ -1,0 +1,141 @@
+digraph graph_3_a {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="Workflow 3-A — File Upload Workflow";
+    node [fontname="Segoe UI", fontsize=10, penwidth=1.5];
+    edge [fontname="Segoe UI", fontsize=9, color="#475569"];
+    a1 [label="upload_resource_file()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    a2 [label="validate_learning_goal_access()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    a3 [label="sanitize_filename() + save_stream()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    a4 [label="detect_file_type() + inspect_media_metadata()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    a5 [label="find_duplicate_by_hash()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    a6 [label="promote_temporary_resource()", shape=cylinder, style="filled", fillcolor="#F1F5F9", color="#475569"];
+    a7 [label="persist_new_resource_bundle() + RESOURCE_INGESTION", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    a1 -> a2 [label="UploadFile stream"];
+    a2 -> a3 [label="owned goal"];
+    a3 -> a4 [label="size + SHA-256"];
+    a4 -> a5 [label="MIME + FFprobe"];
+    a5 -> a6 [label="unique content"];
+    a6 -> a7 [label="storage key"];
+}
+
+
+digraph graph_3_b {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="Workflow 3-B — YouTube Registration Workflow";
+    node [fontname="Segoe UI", fontsize=10, penwidth=1.5];
+    edge [fontname="Segoe UI", fontsize=9, color="#475569"];
+    b1 [label="register_resource_url()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    b2 [label="validate_learning_goal_access()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    b3 [label="parse_resource_url() + extract_youtube_video_id()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    b4 [label="find_duplicate_youtube_resource()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    b5 [label="persist_new_resource_bundle() + YOUTUBE_ACQUISITION", shape=cylinder, style="filled", fillcolor="#F1F5F9", color="#475569"];
+    b6 [label="URLRegistrationResponse (PENDING)", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    b1 -> b2 [label="URLRegistrationRequest"];
+    b2 -> b3 [label="owned goal"];
+    b3 -> b4 [label="canonical URL"];
+    b4 -> b5 [label="new video_id"];
+    b5 -> b6 [label="ResourceJob"];
+}
+
+
+digraph graph_3_c {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="Workflow 3-C — Video Acquisition Policy";
+    node [fontname="Segoe UI", fontsize=10, penwidth=1.5];
+    edge [fontname="Segoe UI", fontsize=9, color="#475569"];
+    c1 [label="fetch_video_metadata()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    c2 [label="evaluate_acquisition_authorization()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    c3 [label="validate_video_duration() + validate_estimated_download_size()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    c4 [label="check_available_storage()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    c5 [label="select_video_processing_strategy()", shape=box, style="filled", fillcolor="#DCFCE7", color="#16A34A"];
+    c6 [label="AcquisitionDecision", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    c1 -> c2 [label="RemoteVideoMetadata"];
+    c2 -> c3 [label="auth check"];
+    c3 -> c4 [label="limits check"];
+    c4 -> c5 [label="disk ok"];
+    c5 -> c6 [label="strategy"];
+}
+
+
+digraph graph_3_d {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="Workflow 3-D — Media & Transcript Acquisition";
+    node [fontname="Segoe UI", fontsize=10, penwidth=1.5];
+    edge [fontname="Segoe UI", fontsize=9, color="#475569"];
+    d1 [label="execute_acquisition_job()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    d2 [label="_acquire_media_safely() || _acquire_transcript_safely()", shape=box, style="filled", fillcolor="#DCFCE7", color="#16A34A"];
+    d3 [label="inspect_media_metadata() + calculate_content_hash()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    d4 [label="parse_subtitle_file() + normalize_transcript_segments()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    d5 [label="determine_acquisition_status()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    d6 [label="ResourceArtifact + MediaMetadata", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    d1 -> d2 [label="AcquisitionDecision"];
+    d2 -> d3 [label="results"];
+    d3 -> d4 [label="VIDEO_MEDIA"];
+    d4 -> d5 [label="TRANSCRIPT JSON"];
+    d5 -> d6 [label="COMPLETED/PARTIAL"];
+}
+
+
+digraph graph_3_e {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="Workflow 3-E — Background Worker Lifecycle";
+    node [fontname="Segoe UI", fontsize=10, penwidth=1.5];
+    edge [fontname="Segoe UI", fontsize=9, color="#475569"];
+    e1 [label="recover_abandoned_jobs()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    e2 [label="claim_pending_acquisition_job()", shape=cylinder, style="filled", fillcolor="#F1F5F9", color="#475569"];
+    e3 [label="execute_acquisition_job() (outside DB txn)", shape=box, style="filled", fillcolor="#DCFCE7", color="#16A34A"];
+    e4 [label="release_job_lease()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    e5 [label="Schedule RESOURCE_INGESTION (for Module 4)", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    e1 -> e2 [label="expired leases"];
+    e2 -> e3 [label="SKIP LOCKED"];
+    e3 -> e4 [label="outcome"];
+    e4 -> e5 [label="COMPLETED/PENDING/FAILED"];
+}
+
+
+digraph graph_3_f {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="Workflow 3-F — Unified ResourceManifest Generation";
+    node [fontname="Segoe UI", fontsize=10, penwidth=1.5];
+    edge [fontname="Segoe UI", fontsize=9, color="#475569"];
+    f1 [label="ResourceService.get_resource_manifest()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    f2 [label="_require_owned_resource()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    f3 [label="load ResourceVersion + MediaMetadata + Artifacts", shape=cylinder, style="filled", fillcolor="#F1F5F9", color="#475569"];
+    f4 [label="assemble_resource_manifest()", shape=box, style="filled", fillcolor="#DCFCE7", color="#16A34A"];
+    f5 [label="VideoProcessingInput (Module 4 Contract)", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    f1 -> f2 [label="resource_id"];
+    f2 -> f3 [label="authorized"];
+    f3 -> f4 [label="rows"];
+    f4 -> f5 [label="manifest"];
+}
+
+
+digraph graph_3_g {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="Workflow 3-G — Versioning, Refresh & Deletion";
+    node [fontname="Segoe UI", fontsize=10, penwidth=1.5];
+    edge [fontname="Segoe UI", fontsize=9, color="#475569"];
+    g1 [label="replace_file_version() / refresh_youtube_resource()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    g2 [label="SHA-256 unchanged?", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    g3 [label="Persist v(N+1) + RESOURCE_INGESTION job", shape=cylinder, style="filled", fillcolor="#F1F5F9", color="#475569"];
+    g4 [label="delete_resource() -> soft_delete_resource()", shape=octagon, style="filled", fillcolor="#FEE2E2", color="#DC2626"];
+    g5 [label="cancel_resource_jobs() + delete stored artifacts", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    g1 -> g2 [label="new bytes / refresh"];
+    g2 -> g3 [label="changed"];
+    g3 -> g4 [label="version history"];
+    g4 -> g5 [label="deleted_at set"];
+}

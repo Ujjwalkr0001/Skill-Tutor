@@ -1,0 +1,19 @@
+digraph graph_3_b {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="Workflow 3-B — YouTube Registration Workflow";
+    node [fontname="Segoe UI", fontsize=10, penwidth=1.5];
+    edge [fontname="Segoe UI", fontsize=9, color="#475569"];
+    b1 [label="register_resource_url()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    b2 [label="validate_learning_goal_access()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    b3 [label="parse_resource_url() + extract_youtube_video_id()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    b4 [label="find_duplicate_youtube_resource()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    b5 [label="persist_new_resource_bundle() + YOUTUBE_ACQUISITION", shape=cylinder, style="filled", fillcolor="#F1F5F9", color="#475569"];
+    b6 [label="URLRegistrationResponse (PENDING)", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    b1 -> b2 [label="URLRegistrationRequest"];
+    b2 -> b3 [label="owned goal"];
+    b3 -> b4 [label="canonical URL"];
+    b4 -> b5 [label="new video_id"];
+    b5 -> b6 [label="ResourceJob"];
+}

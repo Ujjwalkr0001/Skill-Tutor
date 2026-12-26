@@ -1,0 +1,17 @@
+digraph HunarVerse_Module_7_5 {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="HunarVerse AI — Module 7.5 Live PowerPoint AI Tutor MVP";
+    n0 [label="Live Browser Screen Capture\ngetDisplayMedia() + Canvas (2.5s auto-observe)", shape=box, style="rounded,filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    n1 [label="extract_screen_observations()\nRapidOCR ONNX CPU + Toolbar Region Scoring", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+    n2 [label="compare_procedural_states()\nExpectedState vs ObservedState", shape=box, style="rounded,filled", fillcolor="#FEF3C7", color="#D97706"];
+    n3 [label="generate_tutor_feedback()\nSarvam LLM (sarvam-105b-conversations)", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+    n4 [label="synthesize_sarvam_speech()\nSarvam Bulbul v3 TTS (bulbul:v3, priya)", shape=box, style="rounded,filled", fillcolor="#F1F5F9", color="#475569"];
+    n5 [label="Browser Audio Playback + Live Activity Panel\n+ Step Progression on CORRECT", shape=box, style="rounded,filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    n0 -> n1 [label="JPEG frame"];
+    n1 -> n2 [label="ObservedState"];
+    n2 -> n3 [label="VerificationResult"];
+    n3 -> n4 [label="1-sentence Hindi/EN"];
+    n4 -> n5 [label="WAV base64"];
+}

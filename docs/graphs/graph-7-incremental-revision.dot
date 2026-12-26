@@ -1,0 +1,13 @@
+digraph graph_7_incremental_revision {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="Module 7 — Incremental Curriculum Revision";
+    n0 [label="Active Curriculum + LearningPathReviseRequest", shape=box, style="rounded,filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    n1 [label="revise_curriculum_incrementally()\n(Annotate Updated/Invalidated Only)", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+    n2 [label="CurriculumRepository.persist_curriculum()\n+ SUPERSEDED Previous", shape=box, style="rounded,filled", fillcolor="#F1F5F9", color="#475569"];
+    n3 [label="Curriculum v(N+1) + CurriculumChangeSet", shape=box, style="rounded,filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    n0 -> n1 [label="delta"];
+    n1 -> n2 [label="v+1"];
+    n2 -> n3 [label="committed"];
+}

@@ -1,0 +1,17 @@
+digraph graph_3_f {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="Workflow 3-F — Unified ResourceManifest Generation";
+    node [fontname="Segoe UI", fontsize=10, penwidth=1.5];
+    edge [fontname="Segoe UI", fontsize=9, color="#475569"];
+    f1 [label="ResourceService.get_resource_manifest()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    f2 [label="_require_owned_resource()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    f3 [label="load ResourceVersion + MediaMetadata + Artifacts", shape=cylinder, style="filled", fillcolor="#F1F5F9", color="#475569"];
+    f4 [label="assemble_resource_manifest()", shape=box, style="filled", fillcolor="#DCFCE7", color="#16A34A"];
+    f5 [label="VideoProcessingInput (Module 4 Contract)", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    f1 -> f2 [label="resource_id"];
+    f2 -> f3 [label="authorized"];
+    f3 -> f4 [label="rows"];
+    f4 -> f5 [label="manifest"];
+}

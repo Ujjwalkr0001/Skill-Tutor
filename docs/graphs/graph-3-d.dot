@@ -1,0 +1,19 @@
+digraph graph_3_d {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="Workflow 3-D — Media & Transcript Acquisition";
+    node [fontname="Segoe UI", fontsize=10, penwidth=1.5];
+    edge [fontname="Segoe UI", fontsize=9, color="#475569"];
+    d1 [label="execute_acquisition_job()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    d2 [label="_acquire_media_safely() || _acquire_transcript_safely()", shape=box, style="filled", fillcolor="#DCFCE7", color="#16A34A"];
+    d3 [label="inspect_media_metadata() + calculate_content_hash()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    d4 [label="parse_subtitle_file() + normalize_transcript_segments()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    d5 [label="determine_acquisition_status()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    d6 [label="ResourceArtifact + MediaMetadata", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    d1 -> d2 [label="AcquisitionDecision"];
+    d2 -> d3 [label="results"];
+    d3 -> d4 [label="VIDEO_MEDIA"];
+    d4 -> d5 [label="TRANSCRIPT JSON"];
+    d5 -> d6 [label="COMPLETED/PARTIAL"];
+}

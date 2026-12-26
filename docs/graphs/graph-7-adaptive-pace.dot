@@ -1,0 +1,13 @@
+digraph graph_7_adaptive_pace {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="Module 7 — Adaptive Pace & Assistance Fading";
+    n0 [label="LearningPaceContext (Signals + Requests)", shape=box, style="rounded,filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    n1 [label="evaluate_adaptive_pace()\n(REMEDIATE / SLOW / ACCELERATE / MAINTAIN)", shape=box, style="rounded,filled", fillcolor="#FEF3C7", color="#D97706"];
+    n2 [label="build_remediation_plan() (if struggling)", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+    n3 [label="PaceDecision + LearnerPaceStateRecord", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+    n0 -> n1 [label="signals"];
+    n1 -> n2 [label="decision"];
+    n2 -> n3 [label="persisted"];
+}

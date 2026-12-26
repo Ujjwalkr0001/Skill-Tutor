@@ -1,0 +1,19 @@
+digraph graph_7 {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="HunarVerse AI — Module 7 Vector Store & Curriculum Pipeline";
+    n0 [label="Module 5 KnowledgeUnits & Module 6 GraphSnapshot", shape=box, style="rounded,filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    n1 [label="VectorStoreProvider (Mock / FAISS / Neon pgvector)\n+ Tenant Filter", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+    n2 [label="analyze_goal_competencies()\n+ build_learner_curriculum_context()", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+    n3 [label="sequence_competencies() (NetworkX DAG)\n+ Priority Heuristic", shape=box, style="rounded,filled", fillcolor="#FEF3C7", color="#D97706"];
+    n4 [label="generate_curriculum_from_graph()\nModule -> Lesson -> Task -> StepRef", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+    n5 [label="CurriculumRepository.persist_curriculum()\n(Neon PostgreSQL)", shape=box, style="rounded,filled", fillcolor="#F1F5F9", color="#475569"];
+    n6 [label="Curriculum + LessonContextBundle + PaceDecision", shape=box, style="rounded,filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    n0 -> n1 [label="inputs"];
+    n1 -> n2 [label="vectors"];
+    n2 -> n3 [label="competencies"];
+    n3 -> n4 [label="ordered"];
+    n4 -> n5 [label="curriculum"];
+    n5 -> n6 [label="versioned"];
+}

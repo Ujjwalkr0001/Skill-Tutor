@@ -1,0 +1,70 @@
+digraph HunarVerse_Module_1 {
+    rankdir=TB;
+    fontname="Segoe UI";
+    fontsize=11;
+    labelloc="t";
+    label="HunarVerse AI — Module 1 Execution Workflow (Startup, Request Handling, Error Paths, Shutdown)";
+    nodesep=0.55;
+    ranksep=0.65;
+
+    node [fontname="Segoe UI", fontsize=10, penwidth=1.5];
+    edge [fontname="Segoe UI", fontsize=9, color="#475569"];
+
+    subgraph cluster_startup {
+        label="Application Startup & Lifespan";
+        style="rounded,dashed";
+        color="#94A3B8";
+        fontcolor="#334155";
+
+        env_vars [label="Environment / .env\n(Future: Sarvam API, DBs)", shape=cylinder, style="filled,dashed", fillcolor="#F1F5F9", color="#64748B"];
+        load_settings [label="load_settings()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+        app_settings [label="AppSettings\n(Typed Pydantic Model)", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+        validate_cfg [label="validate_configuration()\nCredentials & mode valid?", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+        cfg_err [label="ConfigurationError\n(Fail Fast Startup)", shape=octagon, style="filled", fillcolor="#FEE2E2", color="#DC2626"];
+        configure_log [label="configure_logging()\n+ RequestContextFilter", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+        select_provider [label="_resolve_effective_provider()\nEffective == 'mock'?", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+        init_providers [label="initialize_providers()\nMock*Provider x7", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+        provider_reg [label="ProviderRegistry\n(Immutable Container)", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+        create_app [label="create_application()\n+ application_lifespan()", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+
+        env_vars -> load_settings [label="env vars"];
+        load_settings -> app_settings [label="AppSettings"];
+        app_settings -> validate_cfg [label="AppSettings"];
+        validate_cfg -> cfg_err [label="invalid / missing key"];
+        validate_cfg -> configure_log [label="validated AppSettings"];
+        configure_log -> select_provider [label="settings.ai_provider"];
+        select_provider -> cfg_err [label="unsupported / unimplemented"];
+        select_provider -> init_providers [label="'mock'"];
+        init_providers -> provider_reg [label="ProviderRegistry"];
+        provider_reg -> create_app [label="app.state.providers"];
+    }
+
+    subgraph cluster_runtime {
+        label="HTTP Request Lifecycle & Error Handling";
+        style="rounded,dashed";
+        color="#94A3B8";
+        fontcolor="#334155";
+
+        incoming [label="HTTP Request\nGET / | /health | /health/ready", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+        req_mw [label="request_id_middleware()\ngenerate_request_id()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+        route_dispatch [label="Route Handler\nget_root_info() | get_health_status() | check_readiness()", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+        exc_check [label="Exception Raised?", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+        app_exc [label="handle_application_exception()\nbuild_error_response()", shape=octagon, style="filled", fillcolor="#FEE2E2", color="#DC2626"];
+        unexp_exc [label="handle_unexpected_exception()\nSafe 500 (No Traceback)", shape=octagon, style="filled", fillcolor="#FEE2E2", color="#DC2626"];
+        http_resp [label="JSONResponse / Schema\n+ X-Request-ID Header", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+
+        incoming -> req_mw [label="Request"];
+        req_mw -> route_dispatch [label="request.state.request_id"];
+        route_dispatch -> exc_check [label="result / error"];
+        exc_check -> http_resp [label="no error"];
+        exc_check -> app_exc [label="HunarVerseError"];
+        exc_check -> unexp_exc [label="Exception"];
+        app_exc -> http_resp [label="ErrorResponse"];
+        unexp_exc -> http_resp [label="ErrorResponse (500)"];
+    }
+
+    shutdown [label="application_lifespan() exit\nLog Safe Shutdown", shape=box, style="rounded,filled", fillcolor="#F1F5F9", color="#475569"];
+
+    create_app -> incoming [label="FastAPI app"];
+    http_resp -> shutdown [label="SIGTERM / exit", style=dashed];
+}

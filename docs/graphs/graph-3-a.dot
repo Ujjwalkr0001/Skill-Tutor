@@ -1,0 +1,21 @@
+digraph graph_3_a {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="Workflow 3-A — File Upload Workflow";
+    node [fontname="Segoe UI", fontsize=10, penwidth=1.5];
+    edge [fontname="Segoe UI", fontsize=9, color="#475569"];
+    a1 [label="upload_resource_file()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    a2 [label="validate_learning_goal_access()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    a3 [label="sanitize_filename() + save_stream()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    a4 [label="detect_file_type() + inspect_media_metadata()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    a5 [label="find_duplicate_by_hash()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    a6 [label="promote_temporary_resource()", shape=cylinder, style="filled", fillcolor="#F1F5F9", color="#475569"];
+    a7 [label="persist_new_resource_bundle() + RESOURCE_INGESTION", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    a1 -> a2 [label="UploadFile stream"];
+    a2 -> a3 [label="owned goal"];
+    a3 -> a4 [label="size + SHA-256"];
+    a4 -> a5 [label="MIME + FFprobe"];
+    a5 -> a6 [label="unique content"];
+    a6 -> a7 [label="storage key"];
+}

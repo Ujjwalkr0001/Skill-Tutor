@@ -1,0 +1,25 @@
+digraph HunarVerse_Module_6 {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="HunarVerse AI — Module 6 Procedural Knowledge Graph & ExpectedState Pipeline";
+    node [fontname="Segoe UI", fontsize=10, penwidth=1.5];
+    edge [fontname="Segoe UI", fontsize=9, color="#475569"];
+
+    ku [label="MultimodalKnowledgeUnits (Module 5)", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    prof [label="build_context_profile()\n+ SchemaRegistry.validate_and_register()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+    res [label="resolve_entity_candidates()\n+ normalize_entity_name()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    build [label="build_procedural_graph_snapshot()\nSkill -> Procedure -> Step -> Mistake", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+    es [label="build_expected_state_and_action_spec()\nExpectedState + ActionSpec + Criteria", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+    dag [label="build_learning_dependency_graph()\n+ detect_prerequisite_cycles()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    neo [label="Neo4jGraphRepository.persist_snapshot()\n(Parameterized Batch UNWIND)", shape=cylinder, style="filled", fillcolor="#F1F5F9", color="#475569"];
+    out [label="ProceduralGraphSnapshot + GraphChangeSet", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+
+    ku -> prof [label="list[MultimodalKnowledgeUnit]"];
+    prof -> res [label="ContextProfile"];
+    res -> build [label="MERGE / CREATE_NEW"];
+    build -> es [label="PracticalStep nodes"];
+    es -> dag [label="REQUIRES edges"];
+    dag -> neo [label="validated snapshot"];
+    neo -> out [label="persisted"];
+}

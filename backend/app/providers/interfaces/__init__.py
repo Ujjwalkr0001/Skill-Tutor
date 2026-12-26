@@ -1,0 +1,53 @@
+"""Public exports for AI provider interfaces and typed models."""
+
+from backend.app.providers.interfaces.base import (
+    EmbeddingProvider,
+    LLMProvider,
+    OCRProvider,
+    SpeechToTextProvider,
+    TextToSpeechProvider,
+    TranslationProvider,
+    VisionProvider,
+)
+from backend.app.providers.interfaces.models import (
+    EmbeddingRequest,
+    EmbeddingResponse,
+    LLMRequest,
+    LLMResponse,
+    OCRRequest,
+    OCRResponse,
+    ProviderMetadata,
+    STTRequest,
+    STTResponse,
+    TranslationRequest,
+    TranslationResponse,
+    TTSRequest,
+    TTSResponse,
+    VisionRequest,
+    VisionResponse,
+)
+
+__all__ = [
+    "EmbeddingProvider",
+    "EmbeddingRequest",
+    "EmbeddingResponse",
+    "LLMProvider",
+    "LLMRequest",
+    "LLMResponse",
+    "OCRProvider",
+    "OCRRequest",
+    "OCRResponse",
+    "ProviderMetadata",
+    "STTRequest",
+    "STTResponse",
+    "SpeechToTextProvider",
+    "TTSRequest",
+    "TTSResponse",
+    "TextToSpeechProvider",
+    "TranslationProvider",
+    "TranslationRequest",
+    "TranslationResponse",
+    "VisionProvider",
+    "VisionRequest",
+    "VisionResponse",
+]

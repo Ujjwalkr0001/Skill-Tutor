@@ -1,0 +1,15 @@
+digraph graph_7_vector_migration {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="Module 7 — FAISS to pgvector Migration Workflow";
+    n0 [label="load_existing_faiss_embeddings()", shape=box, style="rounded,filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    n1 [label="Dimension & Model Compatibility Check", shape=box, style="rounded,filled", fillcolor="#FEF3C7", color="#D97706"];
+    n2 [label="prepare_migration_batch()\n+ migrate_vector_batch()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+    n3 [label="validate_migrated_vectors()\n+ compare_provider_retrieval()", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+    n4 [label="publish_vector_store_configuration()\n(Rollback Pointer Saved)", shape=box, style="rounded,filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    n0 -> n1 [label="VectorRecords"];
+    n1 -> n2 [label="valid"];
+    n2 -> n3 [label="batched"];
+    n3 -> n4 [label="verified"];
+}

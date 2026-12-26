@@ -1,0 +1,19 @@
+digraph graph_3_c {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="Workflow 3-C — Video Acquisition Policy";
+    node [fontname="Segoe UI", fontsize=10, penwidth=1.5];
+    edge [fontname="Segoe UI", fontsize=9, color="#475569"];
+    c1 [label="fetch_video_metadata()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    c2 [label="evaluate_acquisition_authorization()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    c3 [label="validate_video_duration() + validate_estimated_download_size()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    c4 [label="check_available_storage()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    c5 [label="select_video_processing_strategy()", shape=box, style="filled", fillcolor="#DCFCE7", color="#16A34A"];
+    c6 [label="AcquisitionDecision", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    c1 -> c2 [label="RemoteVideoMetadata"];
+    c2 -> c3 [label="auth check"];
+    c3 -> c4 [label="limits check"];
+    c4 -> c5 [label="disk ok"];
+    c5 -> c6 [label="strategy"];
+}

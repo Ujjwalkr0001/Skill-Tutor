@@ -1,0 +1,13 @@
+digraph graph_7_vector_retrieval {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="Module 7 — Tenant-Isolated Vector Retrieval";
+    n0 [label="Authenticated Learner + Goal ID + Query", shape=box, style="rounded,filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    n1 [label="build_mandatory_tenant_filter()\n(learner_id, goal_id, is_active=True)", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+    n2 [label="VectorStoreProvider.search_vectors()", shape=box, style="rounded,filled", fillcolor="#F1F5F9", color="#475569"];
+    n3 [label="PostgreSQL Ownership Validation -> Hits", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+    n0 -> n1 [label="auth context"];
+    n1 -> n2 [label="VectorFilter"];
+    n2 -> n3 [label="hits"];
+}

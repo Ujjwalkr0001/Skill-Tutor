@@ -1,0 +1,41 @@
+digraph HunarVerse_Module_4 {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="HunarVerse AI — Module 4 Multimodal Ingestion & Reference Evidence Extraction";
+    node [fontname="Segoe UI", fontsize=10, penwidth=1.5];
+    edge [fontname="Segoe UI", fontsize=9, color="#475569"];
+
+    manifest [label="VideoProcessingInput (Module 3)", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    route [label="route_resource_modality()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    plan [label="generate_extraction_plan()\n+ build_capability_registry()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+    validate [label="validate_extraction_plan()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+
+    ext_text [label="extract_plain_text()\nextract_markdown_structure()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+    ext_img [label="evaluate_image_quality()\npreprocess_image()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+    ext_vid [label="sample_reference_frames()\ndetect_duplicate_frames()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+    ext_opt [label="PDF / Audio / Website\n(Explicitly Unsupported if Optional Missing)", shape=octagon, style="filled", fillcolor="#FEE2E2", color="#DC2626"];
+
+    align [label="align_transcript_with_frames()\nassociate_document_text_with_images()", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+    feat [label="ReferenceFeatureState\n+ extract_spatial_features()", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+    cand [label="extract_procedural_candidates()\n(UNVALIDATED_CANDIDATE)", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+    qual [label="build_source_artifact()\nevaluate_evidence_quality()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+    persist [label="IngestionRepository.persist_ingestion_artifacts()", shape=cylinder, style="filled", fillcolor="#F1F5F9", color="#475569"];
+    result [label="IngestionResult + SourceArtifacts (Module 5 Input)", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+
+    manifest -> route [label="resource_type"];
+    route -> plan [label="route id"];
+    plan -> validate [label="ExtractionPlan"];
+    validate -> ext_text [label="text / markdown"];
+    validate -> ext_img [label="image"];
+    validate -> ext_vid [label="video / transcript_only"];
+    validate -> ext_opt [label="optional missing"];
+    ext_text -> qual [label="text blocks"];
+    ext_img -> feat [label="ImageQualityMetadata"];
+    ext_vid -> align [label="frames + transcript"];
+    align -> feat [label="AlignedEvidenceGroup"];
+    feat -> cand [label="ReferenceFeatureState"];
+    qual -> cand [label="SourceArtifacts"];
+    cand -> persist [label="atomic TX"];
+    persist -> result [label="IngestionResult"];
+}

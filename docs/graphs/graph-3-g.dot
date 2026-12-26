@@ -1,0 +1,17 @@
+digraph graph_3_g {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="Workflow 3-G — Versioning, Refresh & Deletion";
+    node [fontname="Segoe UI", fontsize=10, penwidth=1.5];
+    edge [fontname="Segoe UI", fontsize=9, color="#475569"];
+    g1 [label="replace_file_version() / refresh_youtube_resource()", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    g2 [label="SHA-256 unchanged?", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    g3 [label="Persist v(N+1) + RESOURCE_INGESTION job", shape=cylinder, style="filled", fillcolor="#F1F5F9", color="#475569"];
+    g4 [label="delete_resource() -> soft_delete_resource()", shape=octagon, style="filled", fillcolor="#FEE2E2", color="#DC2626"];
+    g5 [label="cancel_resource_jobs() + delete stored artifacts", shape=box, style="filled", fillcolor="#DBEAFE", color="#2563EB"];
+    g1 -> g2 [label="new bytes / refresh"];
+    g2 -> g3 [label="changed"];
+    g3 -> g4 [label="version history"];
+    g4 -> g5 [label="deleted_at set"];
+}

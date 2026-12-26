@@ -1,0 +1,29 @@
+digraph HunarVerse_Module_5 {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="HunarVerse AI — Module 5 Multimodal Knowledge Processing & FAISS Indexing";
+    node [fontname="Segoe UI", fontsize=10, penwidth=1.5];
+    edge [fontname="Segoe UI", fontsize=9, color="#475569"];
+
+    src [label="SourceArtifacts (Module 4)", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    norm [label="normalize_source_artifact()\n+ normalize_text()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+    chunk [label="create_knowledge_chunks()\n+ enrich_chunk_context()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+    build [label="build_multimodal_knowledge_unit()\n+ build_verification_evidence_metadata()", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+    dup [label="detect_exact_duplicates()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    emb [label="generate_embeddings()\n+ normalize_embeddings()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+    contra [label="detect_potential_contradictions()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+    faiss [label="build_and_publish_faiss_index()\n(Atomic IndexFlatIP)", shape=cylinder, style="filled", fillcolor="#F1F5F9", color="#475569"];
+    db [label="KnowledgeRepository.persist_knowledge_batch()\n(knowledge_units + manifests + change_sets)", shape=cylinder, style="filled", fillcolor="#F1F5F9", color="#475569"];
+    out [label="KnowledgeProcessingResult + KnowledgeChangeSet", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+
+    src -> norm [label="list[SourceArtifact]"];
+    norm -> chunk [label="normalized text"];
+    chunk -> build [label="KnowledgeChunk[]"];
+    build -> dup [label="new vs existing units"];
+    dup -> emb [label="all active units"];
+    emb -> contra [label="L2-normalized vectors"];
+    contra -> faiss [label="unit_ids + vectors"];
+    faiss -> db [label="IndexManifest"];
+    db -> out [label="committed"];
+}

@@ -1,0 +1,13 @@
+digraph graph_7_learning_path {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="Module 7 — Prerequisite Learning Path Sequencing";
+    n0 [label="Competencies + REQUIRES Edges", shape=box, style="rounded,filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    n1 [label="compute_competency_priority()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+    n2 [label="nx.lexicographical_topological_sort()\n(Cycle Fallback)", shape=box, style="rounded,filled", fillcolor="#FEF3C7", color="#D97706"];
+    n3 [label="Sequenced LearningModules & Lessons", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+    n0 -> n1 [label="graph input"];
+    n1 -> n2 [label="weights"];
+    n2 -> n3 [label="ordered"];
+}

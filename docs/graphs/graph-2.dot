@@ -1,0 +1,84 @@
+digraph HunarVerse_Module_2 {
+    rankdir=TB;
+    fontname="Segoe UI";
+    fontsize=11;
+    labelloc="t";
+    label="HunarVerse AI — Module 2 Execution Workflows (A: Registration, B: Preferences, C: Goals, D: Context)";
+    node [fontname="Segoe UI", fontsize=10, penwidth=1.5];
+    edge [fontname="Segoe UI", fontsize=9, color="#475569"];
+
+    subgraph cluster_a {
+        label="Workflow A — Learner Registration";
+        a_reg [label="register_learner()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+        a_val [label="validate_learner_registration()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+        a_svc [label="service.create_learner()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+        a_prefs [label="initialize_default_preferences()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+        a_cons [label="initialize_consent_preferences()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+        a_db [label="repo.persist_learner_bundle()", shape=cylinder, style="filled", fillcolor="#F1F5F9", color="#475569"];
+        a_resp [label="LearnerRegistrationResponse", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+        a_err [label="ValidationError / ConflictError", shape=octagon, style="filled", fillcolor="#FEE2E2", color="#DC2626"];
+
+        a_reg -> a_val [label="LearnerCreateRequest"];
+        a_val -> a_err [label="invalid"];
+        a_val -> a_svc [label="validated"];
+        a_svc -> a_prefs [label="learner_id"];
+        a_prefs -> a_cons [label="LearnerPreferences"];
+        a_cons -> a_db [label="TX: atomic insert"];
+        a_db -> a_resp [label="build_learner_response()"];
+    }
+
+    subgraph cluster_b {
+        label="Workflow B — Preference Update";
+        b_ep [label="update_preferences_endpoint()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+        b_auth [label="get_current_learner()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+        b_lang [label="validate_language_preferences()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+        b_time [label="validate_learning_availability()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+        b_db [label="repo.persist_preferences()", shape=cylinder, style="filled", fillcolor="#F1F5F9", color="#475569"];
+        b_resp [label="PreferenceResponse", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+        b_err [label="UnauthorizedError / ValidationError", shape=octagon, style="filled", fillcolor="#FEE2E2", color="#DC2626"];
+
+        b_ep -> b_auth [label="Bearer JWT"];
+        b_auth -> b_err [label="401"];
+        b_auth -> b_lang [label="Learner"];
+        b_lang -> b_time [label="normalized langs"];
+        b_time -> b_db [label="updated entity"];
+        b_db -> b_resp [label="build_preference_response()"];
+    }
+
+    subgraph cluster_c {
+        label="Workflow C — Learning Goal Creation";
+        c_ep [label="create_goal_endpoint()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+        c_auth [label="get_current_learner()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+        c_val [label="validate_learning_goal()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+        c_svc [label="service.create_learning_goal()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+        c_db [label="repo.persist_learning_goal()", shape=cylinder, style="filled", fillcolor="#F1F5F9", color="#475569"];
+        c_resp [label="LearningGoalResponse", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+
+        c_ep -> c_auth [label="Bearer JWT"];
+        c_auth -> c_val [label="LearningGoalCreateRequest"];
+        c_val -> c_svc [label="validated goal"];
+        c_svc -> c_db [label="LearningGoal"];
+        c_db -> c_resp [label="HTTP 201"];
+    }
+
+    subgraph cluster_d {
+        label="Workflow D — Learner Context Generation";
+        d_ctx [label="get_learner_context()", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+        d_prof [label="load_learner_profile()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+        d_goal [label="load_active_learning_goal()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+        d_own [label="validate_resource_ownership()", shape=diamond, style="filled", fillcolor="#FEF3C7", color="#D97706"];
+        d_wk [label="calculate_weekly_learning_time()", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+        d_asm [label="assemble_learner_context()", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+        d_out [label="LearnerContext (Read Model)", shape=parallelogram, style="filled", fillcolor="#E0E7FF", color="#4F46E5"];
+        d_err [label="ForbiddenError / ConflictError", shape=octagon, style="filled", fillcolor="#FEE2E2", color="#DC2626"];
+
+        d_ctx -> d_prof [label="learner_id"];
+        d_ctx -> d_goal [label="goal_id"];
+        d_prof -> d_wk [label="LearnerPreferences"];
+        d_goal -> d_own [label="LearningGoal"];
+        d_own -> d_err [label="403 / 409"];
+        d_own -> d_asm [label="owned active goal"];
+        d_wk -> d_asm [label="weekly_minutes"];
+        d_asm -> d_out [label="is_mastery_verified=False"];
+    }
+}

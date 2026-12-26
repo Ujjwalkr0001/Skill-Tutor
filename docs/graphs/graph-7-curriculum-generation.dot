@@ -1,0 +1,15 @@
+digraph graph_7_curriculum_generation {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="Module 7 — Source-Grounded Curriculum Generation";
+    n0 [label="ProceduralGraphSnapshot (Module 6)", shape=box, style="rounded,filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    n1 [label="analyze_goal_competencies() + CoverageReport", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+    n2 [label="generate_curriculum_from_graph()\n+ _build_step_references()", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+    n3 [label="validate_curriculum()\n(Sequence, Prereqs, Provenance)", shape=box, style="rounded,filled", fillcolor="#FEF3C7", color="#D97706"];
+    n4 [label="Versioned Curriculum Aggregate", shape=box, style="rounded,filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    n0 -> n1 [label="nodes & edges"];
+    n1 -> n2 [label="competencies"];
+    n2 -> n3 [label="hierarchy"];
+    n3 -> n4 [label="validated"];
+}
