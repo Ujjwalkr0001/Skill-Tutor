@@ -7,6 +7,7 @@ import {
   FileText,
   Menu,
   MessageSquare,
+  RotateCcw,
 } from "lucide-react";
 import { downloadSessionMarkdown } from "@/lib/export";
 import {
@@ -187,6 +188,26 @@ export function StudyTutorApp() {
     }
   };
 
+  const handleResetChat = () => {
+    if (!activeSession) return;
+    const now = new Date().toISOString();
+    updateSession(activeSession.id, (s) => ({
+      ...s,
+      messages: [
+        {
+          id: createId("msg"),
+          role: "assistant",
+          content: `Fresh start on **${s.topic}**! Your saved notes and quiz history are still intact.`,
+          followUpQuestion: `In your own words, what is the core idea of **${s.topic}**?`,
+          createdAt: now,
+        },
+      ],
+    }));
+    setDraft("");
+    setChatError(null);
+    setMode("chat");
+  };
+
   const handleAskTutorFromQuiz = (prompt: string) => {
     setMode("chat");
     setDraft(prompt);
@@ -247,6 +268,17 @@ export function StudyTutorApp() {
               <option value="intermediate">Intermediate</option>
               <option value="advanced">Advanced</option>
             </select>
+
+            <button
+              type="button"
+              onClick={handleResetChat}
+              disabled={chatLoading}
+              title="Restart this chat (keeps notes and quiz history)"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Reset</span>
+            </button>
 
             <button
               type="button"

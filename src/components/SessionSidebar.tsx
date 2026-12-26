@@ -5,6 +5,7 @@ import {
   BookOpen,
   MessageSquare,
   Plus,
+  Search,
   Trash2,
   X,
   CheckCircle2,
@@ -38,6 +39,16 @@ export function SessionSidebar({
   const [topic, setTopic] = useState("");
   const [notes, setNotes] = useState("");
   const [difficulty, setDifficulty] = useState<Difficulty>("beginner");
+  const [query, setQuery] = useState("");
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const filteredSessions = normalizedQuery
+    ? sessions.filter(
+        (s) =>
+          s.topic.toLowerCase().includes(normalizedQuery) ||
+          s.notes.toLowerCase().includes(normalizedQuery)
+      )
+    : sessions;
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -153,11 +164,31 @@ export function SessionSidebar({
         </div>
 
         <div className="flex-1 overflow-y-auto px-3 pb-4">
+          {sessions.length > 1 ? (
+            <div className="relative mb-3">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search topics or notes..."
+                aria-label="Search study sessions"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pr-2.5 pl-8 text-xs text-slate-900 outline-none focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              />
+            </div>
+          ) : null}
+
           <p className="mb-2 px-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
-            Study Sessions ({sessions.length})
+            Study Sessions ({filteredSessions.length}
+            {normalizedQuery ? ` of ${sessions.length}` : ""})
           </p>
+          {filteredSessions.length === 0 ? (
+            <p className="px-2 py-4 text-center text-xs text-slate-400">
+              No topics match &ldquo;{query.trim()}&rdquo;.
+            </p>
+          ) : null}
           <ul className="space-y-1">
-            {sessions.map((session) => {
+            {filteredSessions.map((session) => {
               const active = session.id === activeSessionId;
               const latestAttempt =
                 session.quizAttempts[session.quizAttempts.length - 1];
