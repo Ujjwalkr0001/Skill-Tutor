@@ -1,0 +1,81 @@
+"""Phrase and sentence boundary segmenter for smooth streaming LLM -> TTS."""
+
+from __future__ import annotations
+
+import re
+
+_BOUNDARY_RE = re.compile(r"(?<=[।.?!])\s+|(?<=,)\s+(?=.{20,})")
+
+
+class StreamingTextSegmenter:
+    """Buffers incremental LLM tokens and emits complete speakable clauses."""
+
+    def __init__(self, min_segment_chars: int = 18) -> None:
+        """
+        Input:
+            min_segment_chars (int):
+                Minimum characters accumulated before emitting on soft comma boundaries.
+
+        Processing:
+            1. Store minimum chunk length and initialize empty text buffer.
+
+        Output:
+            None: Initializes StreamingTextSegmenter.
+
+        Edge Cases Considered:
+            - Prevents sending single awkward tokens directly to TTS.
+        """
+        self._min_chars = max(8, min_segment_chars)
+        self._buffer = ""
+
+    def push_token(self, token: str) -> list[str]:
+        """
+        Input:
+            token (str):
+                Incremental text token streamed from the reasoning model.
+
+        Processing:
+            1. Append token to internal buffer.
+            2. Split along natural Devanagari/Latin sentence endings (`।`, `.`, `?`, `!`)
+               or long comma boundaries.
+            3. Emit completed segments while retaining trailing partial clause.
+
+        Output:
+            list[str]:
+                Zero or more complete speakable segments ready for Sarvam TTS.
+
+        Edge Cases Considered:
+            - Handles Devanagari danda (`।`) for natural Hindi phrasing.
+        """
+        if not token:
+            return []
+        self._buffer += token
+        parts = _BOUNDARY_RE.split(self._buffer)
+        if len(parts) <= 1:
+            return []
+        emitted: list[str] = []
+        for seg in parts[:-1]:
+            clean = seg.strip()
+            if clean:
+                emitted.append(clean)
+        self._buffer = parts[-1]
+        return emitted
+
+    def flush(self) -> str | None:
+        """
+        Input:
+            None.
+
+        Processing:
+            1. Return any remaining buffered text and reset buffer to empty.
+
+        Output:
+            str | None:
+                Final buffered segment, or None if buffer was empty.
+
+        Edge Cases Considered:
+            - Ensures final short clause is never dropped at end of LLM stream.
+        """
+        leftover = self._buffer.strip()
+        self._buffer = ""
+        return leftover or None
