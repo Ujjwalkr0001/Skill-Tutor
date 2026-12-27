@@ -2,58 +2,60 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>HunarVerse AI Companion</title>
+  <title>HunarVerse AI Live Companion</title>
   <link rel="stylesheet" href="overlay.css" />
 </head>
 <body>
-  <div class="overlay" id="overlayRoot">
+  <div class="overlay">
     <div class="drag-bar">
       <div class="brand">
-        <span class="dot"></span>
+        <span class="avatar-dot" id="avatarDot"></span>
         <strong>HunarVerse AI</strong>
-        <span class="state-pill" id="statePill">IDLE</span>
+        <span class="status-pill" id="statusPill">READY</span>
       </div>
       <div class="win-btns no-drag">
-        <button id="collapseBtn" title="Collapse/Expand">_</button>
-        <button id="quitBtn" title="End Session">&times;</button>
+        <button id="collapseBtn" title="Expand / Collapse">_</button>
+        <button id="endBtn" title="End Call">&times;</button>
       </div>
     </div>
 
     <div class="body" id="expandedBody">
-      <div class="lesson-line">
-        <span id="stepText">Step 1/3: Open Animations tab</span>
-        <span class="verdict-pill" id="verdictPill">WAIT</span>
+      <!-- Live Curriculum Lesson Banner (populated from TeachingSessionManager) -->
+      <div id="lessonBanner" style="font-size:11px;color:#93c5fd;background:rgba(15,23,42,0.85);border:1px solid #1e3a5f;border-radius:8px;padding:6px 8px;margin-bottom:6px;display:none;">
+        <div id="lessonMeta" style="font-weight:600;"></div>
+        <div id="lessonStepMeta" style="color:#94a3b8;margin-top:2px;"></div>
       </div>
 
-      <div class="source-row no-drag">
+      <!-- Pre-call minimal selector -->
+      <div id="setupPane" class="setup-pane no-drag">
         <select id="sourceSelect"></select>
-        <button id="refreshSourcesBtn" title="Refresh windows">&#8635;</button>
-        <button id="watchBtn" class="accent-btn">Watch</button>
+        <button id="startLiveBtn" class="start-btn">Start Live Session</button>
       </div>
 
-      <div class="feedback" id="feedbackText">
-        Pick PowerPoint / Excel / VS Code and click Watch. Shortcut: Ctrl+Shift+Space to talk.
-      </div>
-
-      <div class="sarvam-strip" id="sarvamStrip">
-        <span class="chip" id="chipStt">Saaras: READY</span>
-        <span class="chip" id="chipLlm">LLM: READY</span>
-        <span class="chip" id="chipTts">Bulbul: READY</span>
-      </div>
-
-      <div class="metrics" id="metricsText">No observation yet.</div>
-
-      <div class="actions no-drag">
-        <button id="askBtn" class="primary">Ask (Mic)</button>
-        <button id="checkBtn">Check</button>
-        <button id="pauseBtn">Pause</button>
-        <button id="muteBtn">Mute</button>
-        <button id="repeatBtn">Repeat</button>
+      <!-- Active hands-free call pane (NO Ask / Watch / Check buttons) -->
+      <div id="activePane" class="active-pane hidden">
+        <div class="wave-row">
+          <div class="waveform" id="waveform">
+            <span></span><span></span><span></span><span></span><span></span>
+          </div>
+          <span class="live-tag" id="liveTag">OBSERVING</span>
+        </div>
+        <div class="instruction" id="instructionText">
+          Connecting to your active lesson...
+        </div>
+        <div class="call-bar no-drag" style="margin-bottom:6px;">
+          <button id="stepDoneBtn">Done / Next</button>
+          <button id="stepRepeatBtn">Repeat</button>
+          <button id="stepHelpBtn">Help</button>
+        </div>
+        <div class="call-bar no-drag">
+          <button id="muteBtn">Mute</button>
+          <button id="pauseBtn">Pause</button>
+          <button id="endCallBtn" class="end">End Call</button>
+        </div>
       </div>
     </div>
   </div>
-  <video id="captureVideo" autoplay muted playsinline class="hidden"></video>
-  <canvas id="captureCanvas" class="hidden"></canvas>
   <audio id="tutorAudio" class="hidden"></audio>
   <script src="overlay.js"></script>
 </body>

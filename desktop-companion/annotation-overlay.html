@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>HunarVerse Annotation Overlay</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+        pointer-events: none;
+        font-family: "Segoe UI", system-ui, sans-serif;
+      }
+      #annotationSvg {
+        width: 100vw;
+        height: 100vh;
+        display: block;
+      }
+      .hv-badge {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+      }
+    </style>
+  </head>
+  <body>
+    <svg id="annotationSvg" xmlns="http://www.w3.org/2000/svg"></svg>
+    <script src="annotation-overlay.js"></script>
+  </body>
+</html>
