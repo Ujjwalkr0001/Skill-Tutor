@@ -1,0 +1,30 @@
+digraph Module_7_9_Adaptive_Perception {
+    rankdir=TB;
+    node [shape=box, style="rounded,filled", fillcolor="#1e293b", fontcolor="#f8fafc", color="#38bdf8", fontname="Segoe UI"];
+    edge [color="#94a3b8", fontcolor="#cbd5e1", fontname="Segoe UI", fontsize=9];
+
+    acq [label="decode_image_bytes() + normalize_frame()\n(Screen / Mobile / Camera -> RGB VisualFrame)"];
+    diff [label="detect_changed_regions()\n(MAD + Contours + Cursor Filter + Scroll phaseCorrelate)"];
+    qual [label="assess_frame_quality() + has_camera_text_signal()\n(Laplacian Blur + Sobel Stroke Gate)"];
+    router [label="PerceptionRouter.build_plan()\n(Deterministic -> PerceptionPlan)"];
+    qrouter [label="QuestionDependencyRouter.classify()\n(Voice never waits for unrelated OCR)"];
+    cache [label="SessionOCRCache\n(OCRRegionState + Hash + SourceGen Invalidation)"];
+    ocr [label="IncrementalOCREngine.process_frame()\n(RapidOCRProvider det_limit=480, use_cls=False)"];
+    worker [label="AsyncPerceptionPipeline._run_loop()\n(LatestFrameBuffer max=2, drop stale)"];
+    agg [label="ObservedStateAggregator.apply_observation()\n(FreshnessManager + Stale Sequence Rejection)"];
+    teach [label="Existing Teaching / Verification / Sarvam Streaming Voice"];
+
+    acq -> diff [label="Screen"];
+    acq -> qual [label="Camera"];
+    diff -> router [label="ChangeAnalysisResult"];
+    qual -> router [label="FrameQualityMetadata"];
+    router -> ocr [label="TEXT required"];
+    router -> teach [label="Skip OCR (geometric / unchanged)"];
+    ocr -> cache [label="Lookup / Partial Invalidate / Upsert"];
+    cache -> agg [label="CACHED_VERIFIED"];
+    ocr -> agg [label="FRESH or UNAVAILABLE (no mock)"];
+    worker -> ocr [label="Background non-blocking"];
+    qrouter -> teach [label="CONTEXT_INDEPENDENT -> immediate"];
+    qrouter -> ocr [label="NEEDS_FRESH_EVIDENCE"];
+    agg -> teach [label="AggregatedObservedState"];
+}

@@ -1,0 +1,25 @@
+digraph Module_7_11_OnDemand_Gemma {
+    rankdir=TB;
+    node [shape=box, style="rounded,filled", fillcolor="#1e293b", fontcolor="#f8fafc",
+          color="#38bdf8", fontname="Segoe UI"];
+    edge [color="#94a3b8", fontcolor="#cbd5e1", fontname="Segoe UI", fontsize=9];
+
+    bg [label="update_local_frame() -> LatestFrameStore\n(Local only — NO Gemma call!)"];
+    uia [label="update_local_screen_state() -> ScreenState\n(UIA / Cached OCR — NO Gemma call!)"];
+    eou [label="handle_end_of_utterance()\n(Finalized transcript + permission check)"];
+    router [label="ScreenUnderstandingRouter.select_route()\n(is_visual_question + ProceduralStateMatcher)"];
+    bypass [label="BYPASS_NON_VISUAL\n(0 Gemma, 0 OCR)"];
+    local [label="LOCAL_DETERMINISTIC\n(0 Gemma, 0 LLM)"];
+    cache [label="VisualObservationCache.lookup()\n(Cache HIT -> 0 Gemma)"];
+    budget [label="GemmaBudgetGuard.reserve()\n(Dedup utterance_id + Session/Daily cap)"];
+    gemma [label="SarvamGemmaVisionProvider.answer_visual_question()\n(1 JPEG, model=gemma4, NO auto-retry)"];
+
+    bg -> eou [style=dashed, label="Read latest ONLY at end-of-turn"];
+    uia -> router;
+    eou -> router;
+    router -> bypass [label="Non-visual"];
+    router -> local [label="Local sufficient"];
+    router -> cache [label="Visual + fresh frame"];
+    cache -> budget [label="Cache miss"];
+    budget -> gemma [label="Approved (max 1/utterance)"];
+}

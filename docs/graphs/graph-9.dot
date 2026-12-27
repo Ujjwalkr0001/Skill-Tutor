@@ -1,0 +1,77 @@
+digraph HunarVerseModule09 {
+  rankdir=TB;
+  fontname="Segoe UI";
+  node [shape=box, style="rounded,filled", fontname="Segoe UI", fontsize=11];
+
+  flag [
+    label="Feature Flag Router\nDYNAMIC_SKILL_GENERALIZATION_ENABLED=false",
+    fillcolor="#1e293b", fontcolor="white"
+  ];
+  existing_hw [
+    label="Protected: Handwriting & Circle\nAMVE router + perception.py",
+    fillcolor="#065f46", fontcolor="white"
+  ];
+  existing_dig [
+    label="Protected: Digital Tutor & Voice\nGemma 4 + WinOCR + Saaras + Bulbul",
+    fillcolor="#065f46", fontcolor="white"
+  ];
+  disc [
+    label="DynamicFeatureDiscoveryEngine\nObjective -> FeatureRequirement[]",
+    fillcolor="#0369a1", fontcolor="white"
+  ];
+  dag [
+    label="build_feature_dependency_graph()\nTyped DAG + cycle check",
+    fillcolor="#0369a1", fontcolor="white"
+  ];
+  cap [
+    label="CapabilityRegistry + GapAnalyzer\nExact capability matching",
+    fillcolor="#0284c7", fontcolor="white"
+  ];
+  prop [
+    label="build_expansion_proposals()\nOffline NOT_APPROVED proposals",
+    fillcolor="#7c2d12", fontcolor="white"
+  ];
+  pipe [
+    label="generate_perception_pipeline()\nCPU OpenCV tool composition",
+    fillcolor="#0284c7", fontcolor="white"
+  ];
+  math [
+    label="generate_mathematical_strategy()\nM08 VerificationPlan & Loss DSL",
+    fillcolor="#0284c7", fontcolor="white"
+  ];
+  val [
+    label="validate_generalized_bundle()\nAllowlist + budget + DSL check",
+    fillcolor="#0f766e", fontcolor="white"
+  ];
+  cache [
+    label="GeneralizedPlanCache\nVersioned per-learner cache",
+    fillcolor="#334155", fontcolor="white"
+  ];
+  exec [
+    label="execute_perception_pipeline()\nBounded CPU OpenCV execution",
+    fillcolor="#1d4ed8", fontcolor="white"
+  ];
+  amve [
+    label="Frozen M08 AMVEService.execute_plan()\nCritical override + loss",
+    fillcolor="#065f46", fontcolor="white"
+  ];
+  out [
+    label="SVG Annotations + Existing Voice\n(Suppressed in SHADOW mode)",
+    fillcolor="#1e3a8a", fontcolor="white"
+  ];
+
+  flag -> existing_hw [label="known skill / flag=false"];
+  flag -> existing_dig [label="screen-share"];
+  flag -> disc [label="unfamiliar skill / flag=true"];
+  disc -> dag [label="FeatureRequirement[]"];
+  dag -> cap [label="valid DAG"];
+  cap -> prop [label="missing/unobservable"];
+  cap -> pipe [label="supported tools"];
+  cap -> math [label="supported metrics"];
+  pipe -> val;
+  math -> val;
+  val -> cache [label="validated bundle"];
+  cache -> exec [label="camera RGB frame"];
+  exec -> amve [label="observed_features"];
+  amve -> out [label="SkillVerificationResult"];
+}

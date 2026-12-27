@@ -1,0 +1,20 @@
+digraph AnnotationGroundingPipeline {
+  rankdir=TB;
+  node [shape=box, style="rounded,filled", fillcolor="#0f172a", fontcolor="#e2e8f0", color="#38bdf8", fontname="Segoe UI"];
+  edge [color="#64748b", fontname="Segoe UI", fontsize=9];
+
+  frame [label="Desktop Screenshot (normalized [0..1])"];
+  ocr [label="extract_word_boxes_fast()\n(Windows.Media.Ocr)"];
+  filter [label="filter_overlay_boxes()\n(drop self-capture rects)"];
+  index [label="build_indexed_word_boxes()\n(keeps 1-char alnum A/B/C/1, skips noise)"];
+  snap [label="snap_label_to_exact_box()\nExact -> Neighbor Score -> Hint\n(NO substring/fuzzy for len <= 2!)"];
+  gate [label="validate_grounding_box()\nGROUNDED | STALE_OBSERVATION |\nINCONSISTENT_TARGET | INVALID_COORDINATES |\nTARGET_NOT_FOUND", fillcolor="#1e293b"];
+  render [label="Electron annotation-overlay.js\n(single pad, no double-scaling)"];
+  abstain [label="Omit Annotation\n(verbal guidance only)", fillcolor="#3f1d2e", color="#fb7185"];
+
+  frame -> ocr -> filter;
+  filter -> index -> gate;
+  filter -> snap -> gate;
+  gate -> render [label="GROUNDED"];
+  gate -> abstain [label="any rejection"];
+}

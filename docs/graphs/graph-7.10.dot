@@ -1,0 +1,25 @@
+digraph Module_7_10_Visual_Teaching {
+    rankdir=TB;
+    node [shape=box, style="rounded,filled", fillcolor="#1e293b", fontcolor="#f8fafc",
+          color="#38bdf8", fontname="Segoe UI"];
+    edge [color="#94a3b8", fontcolor="#cbd5e1", fontname="Segoe UI", fontsize=9];
+
+    step [label="VisualTeachingService.register_lesson_steps()\n(TeachingStepSpec)"];
+    ground [label="VisualGroundingEngine.ground_from_ocr_regions()\n(GroundingResult)"];
+    plan [label="AnnotationPlanner.plan_instruction_annotation()\n(AnnotationSpecification)"];
+    coord [label="map_capture_to_overlay_box() / map_video_to_viewport_box()"];
+    render [label="Electron Click-Through Overlay / camera-annotations.js"];
+    track [label="TemplateAnnotationTracker.update()\n(TRACKING / TARGET_LOST / REACQUIRED)"];
+    verify [label="ClosedLoopActionVerifier.verify_step()\n(ActionLifecycle vs VerificationStatus)"];
+    prog [label="AutomaticProgressionController.decide()\n(Idempotent Next / Correct / Wait)"];
+    sync [label="MultimodalResponseBuilder.build_response()\n(Voice + Activation/Removal Events)"];
+
+    step -> ground -> plan -> coord -> render;
+    render -> track;
+    track -> render [label="Geometry or Hide"];
+    render -> verify [label="Learner Action"];
+    verify -> prog;
+    prog -> sync [label="CORRECT / VALID_ALT -> Remove + Next"];
+    prog -> plan [label="INCORRECT -> Corrective Annotation"];
+    sync -> render;
+}

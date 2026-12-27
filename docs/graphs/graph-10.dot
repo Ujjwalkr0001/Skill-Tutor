@@ -1,0 +1,52 @@
+digraph HunarVerseModule10 {
+  rankdir=TB;
+  fontname="Segoe UI";
+  node [shape=box, style="rounded,filled", fontname="Segoe UI", fontsize=11];
+
+  flag [
+    label="Feature Flag Gate\nCOMPILER & DISCOVERY = false",
+    fillcolor="#1e293b", fontcolor="white"
+  ];
+  parse [
+    label="parse_learning_goal()\nUnsafe check + Sarvam LLM JSON",
+    fillcolor="#0369a1", fontcolor="white"
+  ];
+  ctx [
+    label="extract_learner_context_snapshot()\nRead-only M02 adapter",
+    fillcolor="#065f46", fontcolor="white"
+  ];
+  mode [
+    label="resolve_resource_acquisition_mode()\nUSER / AUTONOMOUS / HYBRID",
+    fillcolor="#0284c7", fontcolor="white"
+  ];
+  plan [
+    label="generate_search_plan()\nMax 8 deduped queries",
+    fillcolor="#0284c7", fontcolor="white"
+  ];
+  exec [
+    label="SearchExecutor.execute_search_plan()\nSem=4, 10s timeout, 2 retries, 24h TTL, cap=30",
+    fillcolor="#1d4ed8", fontcolor="white"
+  ];
+  norm [
+    label="normalize_search_results()\n+ deduplicate_resource_candidates()",
+    fillcolor="#0f766e", fontcolor="white"
+  ];
+  filt [
+    label="filter_resource_candidates()\nSSRF + exclusion + URL guard",
+    fillcolor="#0f766e", fontcolor="white"
+  ];
+  repo [
+    label="DiscoveryRepository\nLearner-scoped ResourceDiscoveryResult",
+    fillcolor="#334155", fontcolor="white"
+  ];
+
+  flag -> parse [label="flags=true"];
+  ctx -> parse [label="safe defaults"];
+  parse -> mode [label="LearningGoal"];
+  mode -> repo [label="USER_PROVIDED"];
+  mode -> plan [label="AUTONOMOUS / HYBRID"];
+  plan -> exec [label="SearchPlan"];
+  exec -> norm [label="raw hits + stats"];
+  norm -> filt [label="unique candidates"];
+  filt -> repo [label="accepted + rejected"];
+}

@@ -1,0 +1,23 @@
+digraph HunarVerse_Module_7_7 {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="HunarVerse AI — Module 7.7 Universal Real-Time Proactive Tutor";
+    n0 [label="MediaSourceAdapter (Desktop / Mobile / Browser / Camera / Replay)\n-> VisualFrame", shape=box, style="rounded,filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    n1 [label="Layer 1: FastPerceptionLayer + AdaptiveFrameSampler\n(< 15ms motion/diff actionness gate)", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+    n2 [label="Layer 2: CapabilityRegistry + Semantic Perception\n(RapidOCR / Geometry -> UniversalObservedState)", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+    n3 [label="StateStabilizer (Hysteresis) + StateTransitionDetector\n(Causal, rejects out-of-order)", shape=box, style="rounded,filled", fillcolor="#FEF3C7", color="#D97706"];
+    n4 [label="ActionLifecycleManager + detect_action_completion()\n(Decouples lifecycle from correctness)", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+    n5 [label="verify_temporal_action() + DeviationDetector\n(Grace window + Self-Correction Cancel)", shape=box, style="rounded,filled", fillcolor="#FEF3C7", color="#D97706"];
+    n6 [label="evaluate_intervention_policy() + InterventionScheduler\n(Pre-speech revalidation + silence/dedup)", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+    n7 [label="TurnManager + PreemptiveResponseManager\n+ Sarvam Streaming (Saaras v4 / Bulbul v4-flash)", shape=box, style="rounded,filled", fillcolor="#F1F5F9", color="#475569"];
+    n8 [label="Proactive Speech Playback & Barge-In Generation Gate", shape=box, style="rounded,filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    n0 -> n1 [label="frames"];
+    n1 -> n2 [label="change events"];
+    n2 -> n3 [label="RealtimeEventBus"];
+    n3 -> n4 [label="StateTransition"];
+    n4 -> n5 [label="CompletionResult"];
+    n5 -> n6 [label="Verification"];
+    n6 -> n7 [label="approved decision"];
+    n7 -> n8 [label="audio"];
+}

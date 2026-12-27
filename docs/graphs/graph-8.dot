@@ -1,0 +1,22 @@
+digraph Module_08_AMVE {
+    rankdir=TB;
+    node [shape=box, style="rounded,filled", fillcolor="#1e293b", fontcolor="#f8fafc",
+          color="#38bdf8", fontname="Segoe UI"];
+    edge [color="#94a3b8", fontcolor="#cbd5e1", fontname="Segoe UI", fontsize=9];
+
+    plan [label="VerificationStrategyPlanner.build_*_plan()\n(Declarative VerificationPlan)"];
+    val [label="validate_verification_plan()\n(Allowlisted Ops, No eval/exec)"];
+    cache [label="VerificationPlanCache\n(Versioned Plan Reuse)"];
+    perc [label="OpenCV Perception\n(handwriting / circle features)"];
+    exec [label="AMVEService.execute_plan()"];
+    loss [label="evaluate_component_loss() + composite_loss()\n(Coverage + NaN/Inf)"];
+    crit [label="evaluate_constraint()\n(Critical Failures Override Low Average Loss)"];
+    loc [label="LocalizedSkillError + Annotations\n(Camera SVG / Existing Voice)"];
+
+    plan -> val -> cache -> exec;
+    perc -> exec;
+    exec -> loss;
+    exec -> crit;
+    loss -> loc;
+    crit -> loc;
+}

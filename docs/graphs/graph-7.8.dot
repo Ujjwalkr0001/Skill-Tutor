@@ -1,0 +1,19 @@
+digraph HunarVerse_Module_7_8 {
+    rankdir=TB;
+    fontname="Segoe UI";
+    labelloc="t";
+    label="HunarVerse AI — Module 7.8 Live Multimodal Conversation Engine";
+    n0 [label="Live Call UI (Web /demo & Electron Companion)\nMic (VAD + AEC) + Screen/Camera", shape=box, style="rounded,filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    n1 [label="LiveSessionManager + SharedMultimodalContext\n(5 Independent State Dimensions)", shape=box, style="rounded,filled", fillcolor="#DBEAFE", color="#2563EB"];
+    n2 [label="classify_turn() (Hindi/Hinglish/EN)\nvs Module 7.7 Visual Event Bridge", shape=box, style="rounded,filled", fillcolor="#FEF3C7", color="#D97706"];
+    n3 [label="SpeechArbiter (Unified Priority Queue)\n+ interrupt_active_response() (Gen ID)", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+    n4 [label="StreamingTextSegmenter\n(Phrase/Danda Boundary Buffering)", shape=box, style="rounded,filled", fillcolor="#DCFCE7", color="#16A34A"];
+    n5 [label="Sarvam AI (Saaras v4 / 105B / Bulbul v4-flash)\nVerified WS Endpoints + REST Fallback", shape=box, style="rounded,filled", fillcolor="#F1F5F9", color="#475569"];
+    n6 [label="Immediate Playback & Client Barge-In Gate", shape=box, style="rounded,filled", fillcolor="#E0E7FF", color="#4F46E5"];
+    n0 -> n1 [label="streams"];
+    n1 -> n2 [label="events"];
+    n2 -> n3 [label="speech items"];
+    n3 -> n4 [label="ResponseEnvelope"];
+    n4 -> n5 [label="clauses"];
+    n5 -> n6 [label="audio chunks"];
+}

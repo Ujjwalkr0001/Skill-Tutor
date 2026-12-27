@@ -1,0 +1,42 @@
+digraph HunarVerseModule11_1 {
+  rankdir=TB;
+  fontname="Segoe UI";
+  node [shape=box, style="rounded,filled", fontname="Segoe UI", fontsize=11];
+
+  in10 [label="Module 10 Output\nResourceDiscoveryResult", fillcolor="#1e293b", fontcolor="white"];
+  rank [
+    label="rank_resource_semantically()\nStem + Synonym + Char 3-gram + Review Band",
+    fillcolor="#0369a1", fontcolor="white"
+  ];
+  acq [
+    label="acquire_authorized_content()\nSSRF guard + YouTube METADATA_ONLY",
+    fillcolor="#0284c7", fontcolor="white"
+  ];
+  ku [
+    label="chunk_acquired_content_to_knowledge_units()\nSHA-256 ku_* IDs",
+    fillcolor="#0f766e", fontcolor="white"
+  ];
+  ev [
+    label="classify_instructional_evidence()\nDISCOVERY_METADATA vs INGESTED_CONTENT",
+    fillcolor="#0f766e", fontcolor="white"
+  ];
+  comp [
+    label="discover_competencies() + consolidate()\nSarvam LLM + Provenance",
+    fillcolor="#1d4ed8", fontcolor="white"
+  ];
+  cov [
+    label="analyze_curriculum_coverage()\n+ Iterative Supplementary Rounds",
+    fillcolor="#7c2d12", fontcolor="white"
+  ];
+  hier [
+    label="group_lessons_hierarchically()\nDAG Depth -> Phase 1/2/3 Modules",
+    fillcolor="#1d4ed8", fontcolor="white"
+  ];
+  rdy [
+    label="evaluate_curriculum_readiness()\n5 Independent Honest Dimensions",
+    fillcolor="#065f46", fontcolor="white"
+  ];
+
+  in10 -> rank -> acq -> ku -> ev -> comp -> cov -> hier -> rdy;
+  cov -> rank [label="supplementary round"];
+}

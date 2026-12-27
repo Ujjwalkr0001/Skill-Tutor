@@ -1,0 +1,52 @@
+digraph HunarVerseModule11 {
+  rankdir=TB;
+  fontname="Segoe UI";
+  node [shape=box, style="rounded,filled", fontname="Segoe UI", fontsize=11];
+
+  in10 [
+    label="Module 10 Output\nResourceDiscoveryResult",
+    fillcolor="#1e293b", fontcolor="white"
+  ];
+  eval [
+    label="evaluate_resource_quality()\n6 dimensions + mandatory gates",
+    fillcolor="#0369a1", fontcolor="white"
+  ];
+  cls [
+    label="classify_instructional_evidence()\nProvenance + role tagging",
+    fillcolor="#0369a1", fontcolor="white"
+  ];
+  disc [
+    label="discover_competencies()\nSarvam LLM structured extraction",
+    fillcolor="#0284c7", fontcolor="white"
+  ];
+  cons [
+    label="consolidate_competencies()\nPreserve difficulty & conflicts",
+    fillcolor="#0284c7", fontcolor="white"
+  ];
+  cov [
+    label="analyze_curriculum_coverage()\nConcept vs Demo vs Assessment",
+    fillcolor="#0f766e", fontcolor="white"
+  ];
+  sup [
+    label="M10 discover_supplementary_resources()\nBounded gap-filling rounds",
+    fillcolor="#7c2d12", fontcolor="white"
+  ];
+  dag [
+    label="validate_prerequisite_graph()\nNetworkX DAG + topological sort",
+    fillcolor="#1d4ed8", fontcolor="white"
+  ];
+  plan [
+    label="build_personalized_curriculum()\nVerified mastery + diagnostic checks",
+    fillcolor="#1d4ed8", fontcolor="white"
+  ];
+  repo [
+    label="CurriculumRepository\nPersonalizedCurriculumPlan -> M12",
+    fillcolor="#334155", fontcolor="white"
+  ];
+
+  in10 -> eval -> cls -> disc -> cons -> cov;
+  cov -> sup [label="missing demo/assessment"];
+  sup -> eval [label="new unique hits"];
+  cov -> dag [label="coverage ready / cap hit"];
+  dag -> plan -> repo;
+}

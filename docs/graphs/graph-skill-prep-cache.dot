@@ -1,0 +1,21 @@
+digraph SkillPrepCacheFlow {
+  rankdir=TB;
+  node [shape=box, style="rounded,filled", fillcolor="#0f172a", fontcolor="#e2e8f0", color="#38bdf8", fontname="Segoe UI"];
+  edge [color="#64748b", fontname="Segoe UI", fontsize=9];
+
+  req [label="POST /api/v1/cp3/prepare\n(raw_goal, lang, proficiency, force_refresh)"];
+  lock [label="Per-Key asyncio.Lock\n(dedupes concurrent jobs)"];
+  exact [label="Exact Key Lookup\ndata/cp3_cache/<key>.json"];
+  sem [label="Sarvam embeddinggemma-2\nCosine Similarity >= 0.78"];
+  scope [label="Proficiency / Scope Gate\n& Artifact / Hash / TTL Validation", fillcolor="#1e293b"];
+  pers [label="Personalize Copy\n(learner_id, teaching_language)\nEXACT_HIT / SEMANTIC_SHARED_HIT", fillcolor="#14532d", color="#22c55e"];
+  miss [label="Full M10->M11->M11.2->M11.3 Prep\n+ Atomic Write index.json", fillcolor="#3f1d2e", color="#fb7185"];
+
+  req -> lock -> exact;
+  exact -> scope [label="found"];
+  exact -> sem [label="miss"];
+  sem -> scope [label="sim >= 0.78"];
+  sem -> miss [label="below threshold"];
+  scope -> pers [label="valid"];
+  scope -> miss [label="invalid / upgrade / force_refresh"];
+}
