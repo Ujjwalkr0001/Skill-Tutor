@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>HunarVerse AI — Tier 1 Live Camera Skill Test (AMVE)</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --card: #121c2f;
+      --border: #243451;
+      --text: #e5eefc;
+      --muted: #93a7c7;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --bad: #fb7185;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .wrap { max-width: 980px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    h1 { font-size: 20px; margin: 0; }
+    .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    select, button, label.toggle {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button.primary { background: #0284c7; border-color: #0ea5e9; font-weight: 600; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    label.toggle { display: inline-flex; align-items: center; gap: 6px; }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+    .stage {
+      position: relative;
+      background: #050a14;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      aspect-ratio: 4 / 3;
+    }
+    video, svg#overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    svg#overlay { pointer-events: none; }
+    .roi {
+      position: absolute;
+      left: 20%;
+      top: 15%;
+      width: 60%;
+      height: 70%;
+      border: 2px dashed rgba(56, 189, 248, 0.75);
+      border-radius: 10px;
+      pointer-events: none;
+    }
+    .roi-tag {
+      position: absolute;
+      left: 20%;
+      top: calc(15% - 22px);
+      font-size: 11px;
+      color: var(--accent);
+      background: rgba(11, 18, 32, 0.85);
+      padding: 2px 8px;
+      border-radius: 4px;
+      pointer-events: none;
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: #1e293b;
+      color: var(--text);
+      width: fit-content;
+    }
+    .badge.CORRECT { background: rgba(34, 197, 94, 0.2); color: #4ade80; }
+    .badge.PARTIALLY_CORRECT { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
+    .badge.INCORRECT { background: rgba(251, 113, 133, 0.2); color: #fb7185; }
+    .feedback {
+      font-size: 15px;
+      line-height: 1.4;
+      background: #0b1324;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      min-height: 48px;
+    }
+    pre {
+      margin: 0;
+      background: #0b1324;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 12px;
+      color: #cbd5e1;
+      overflow: auto;
+      max-height: 220px;
+    }
+    .tip { color: var(--muted); font-size: 12px; line-height: 1.4; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>HunarVerse AI — Tier 1 Live Camera Skill Test</h1>
+        <div class="sub">Module 08 AMVE prototype: dark pen on white paper inside the dashed box</div>
+      </div>
+      <div id="status" class="sub">Camera stopped</div>
+    </header>
+
+    <div class="controls">
+      <select id="skillSelect">
+        <option value="drawing_circle">Drawing: Circle</option>
+        <option value="handwriting_a">Handwriting: Capital A (crossbar check)</option>
+      </select>
+      <button id="startBtn" class="primary">Start Camera + Mic</button>
+      <button id="micBtn" disabled>Speak (Ask Tutor)</button>
+      <button id="checkBtn" disabled>Check Shape</button>
+      <button id="stopBtn" disabled>Stop</button>
+      <label class="toggle"><input type="checkbox" id="autoChk" checked /> Auto Shape (1.5s)</label>
+      <label class="toggle"><input type="checkbox" id="voiceChk" checked /> Shape Voice</label>
+    </div>
+
+    <div class="grid">
+      <div class="stage">
+        <video id="video" autoplay playsinline muted></video>
+        <div class="roi-tag">Paper / drawing yahan rakho</div>
+        <div class="roi" id="roiBox"></div>
+        <svg id="overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
+      </div>
+
+      <div class="panel">
+        <div id="verdictBadge" class="badge">WAITING</div>
+        <div id="feedbackBox" class="feedback">Camera start karke white paper par dark circle ya 'A' dikhao, ya <b>Speak (Ask Tutor)</b> dabakar bolkar poocho.</div>
+        <div id="voiceBox" class="feedback" style="font-size:13px; color:#cbd5e1;">
+          <b>You:</b> —<br/>
+          <b>Tutor (Sarvam):</b> —
+        </div>
+        <div id="metrics" class="tip">Sharpness: — | Brightness: — | Loss: — | Latency: —</div>
+        <pre id="details">{}</pre>
+        <div class="tip">
+          Note: Yeh Tier 1 prototype clean high-contrast white paper + dark marker/pen ke liye hai.
+          Handwriting mode mein structural crossbar & proportions check hote hain (full OCR classification nahi).
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <canvas id="captureCanvas" style="display:none"></canvas>
+
+  <script>
+    const video = document.getElementById("video");
+    const overlay = document.getElementById("overlay");
+    const canvas = document.getElementById("captureCanvas");
+    const skillSelect = document.getElementById("skillSelect");
+    const startBtn = document.getElementById("startBtn");
+    const micBtn = document.getElementById("micBtn");
+    const checkBtn = document.getElementById("checkBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const autoChk = document.getElementById("autoChk");
+    const voiceChk = document.getElementById("voiceChk");
+    const statusEl = document.getElementById("status");
+    const verdictBadge = document.getElementById("verdictBadge");
+    const feedbackBox = document.getElementById("feedbackBox");
+    const voiceBox = document.getElementById("voiceBox");
+    const metricsEl = document.getElementById("metrics");
+    const detailsEl = document.getElementById("details");
+
+    // ROI matches CSS .roi (left 20%, top 15%, width 60%, height 70%)
+    const ROI = { x: 0.20, y: 0.15, w: 0.60, h: 0.70 };
+    let stream = null;
+    let micStream = null;
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let frameStartBlob = null;
+    let isRecording = false;
+    let currentAudio = null;
+    let sarvamSpeaking = false;
+    let timer = null;
+    let busy = false;
+    let lastSpoken = "";
+    let lastSpokenAt = 0;
+
+    function clearOverlay() {
+      overlay.innerHTML = "";
+    }
+
+    function drawAnnotations(annotations, verdict) {
+      clearOverlay();
+      const ns = "http://www.w3.org/2000/svg";
+      for (const ann of (annotations || [])) {
+        const b = ann.normalized_box;
+        if (!b) continue;
+        // Map normalized ROI coords back to full 0..1000 stage viewBox
+        const x = (ROI.x + b.nx1 * ROI.w) * 1000;
+        const y = (ROI.y + b.ny1 * ROI.h) * 1000;
+        const w = Math.max(8, (b.nx2 - b.nx1) * ROI.w * 1000);
+        const h = Math.max(8, (b.ny2 - b.ny1) * ROI.h * 1000);
+        const style = ann.visual_style || {};
+        const rect = document.createElementNS(ns, "rect");
+        rect.setAttribute("x", x);
+        rect.setAttribute("y", y);
+        rect.setAttribute("width", w);
+        rect.setAttribute("height", h);
+        rect.setAttribute("rx", 8);
+        rect.setAttribute("fill", style.fill || "rgba(251,113,133,0.18)");
+        rect.setAttribute("stroke", style.stroke || "#fb7185");
+        rect.setAttribute("stroke-width", 6);
+        if (style.strokeDash) rect.setAttribute("stroke-dasharray", style.strokeDash);
+        overlay.appendChild(rect);
+
+        const label = document.createElementNS(ns, "text");
+        label.setAttribute("x", x + 6);
+        label.setAttribute("y", Math.max(24, y - 8));
+        label.setAttribute("fill", style.stroke || "#fb7185");
+        label.setAttribute("font-size", "26");
+        label.setAttribute("font-weight", "bold");
+        label.textContent = ann.badge_label || "FIX";
+        overlay.appendChild(label);
+      }
+      if (verdict === "CORRECT" && (!annotations || annotations.length === 0)) {
+        const okRect = document.createElementNS(ns, "rect");
+        okRect.setAttribute("x", ROI.x * 1000);
+        okRect.setAttribute("y", ROI.y * 1000);
+        okRect.setAttribute("width", ROI.w * 1000);
+        okRect.setAttribute("height", ROI.h * 1000);
+        okRect.setAttribute("rx", 16);
+        okRect.setAttribute("fill", "rgba(34,197,94,0.08)");
+        okRect.setAttribute("stroke", "#22c55e");
+        okRect.setAttribute("stroke-width", 8);
+        overlay.appendChild(okRect);
+      }
+    }
+
+    function maybeSpeak(text) {
+      if (!voiceChk.checked || sarvamSpeaking || isRecording || !text || !("speechSynthesis" in window)) return;
+      const now = Date.now();
+      if (text === lastSpoken && now - lastSpokenAt < 5000) return;
+      lastSpoken = text;
+      lastSpokenAt = now;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = "hi-IN";
+      u.rate = 1.02;
+      window.speechSynthesis.speak(u);
+    }
+
+    function captureFullFrameBlob() {
+      return new Promise((resolve) => {
+        if (!video.videoWidth || !video.videoHeight) return resolve(null);
+        const w = Math.min(800, video.videoWidth);
+        const h = Math.round(w * (video.videoHeight / video.videoWidth));
+        const c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        c.getContext("2d").drawImage(video, 0, 0, w, h);
+        c.toBlob((blob) => resolve(blob), "image/jpeg", 0.85);
+      });
+    }
+
+    async function sendVoiceTurn(audioBlob, startBlob, endBlob) {
+      statusEl.textContent = "Thinking (Saaras + Gemma 4 + Bulbul)...";
+      const fd = new FormData();
+      fd.append("session_id", "tier1_camera_test");
+      fd.append("language", "hi-IN");
+      fd.append("audio", audioBlob, "mic.webm");
+      if (startBlob) fd.append("frame_start", startBlob, "start.jpg");
+      if (endBlob) fd.append("frame_end", endBlob, "end.jpg");
+
+      try {
+        const res = await fetch("/api/v1/demo/ask-live", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "ask-live failed");
+
+        voiceBox.innerHTML =
+          `<b>You:</b> ${data.transcript || "(clear voice nahi mili)"}<br/>` +
+          `<b>Tutor (Sarvam):</b> ${data.answer || "—"}<br/>` +
+          `<span class="tip">STT ${data.stt_ms ?? "—"}ms | Gemma4 ${data.llm_ms ?? "—"}ms | ` +
+          `TTS TTFA ${data.tts_ttfa_ms ?? "—"}ms | Total ${data.total_ms ?? "—"}ms</span>`;
+
+        if (data.audio_base64) {
+          window.speechSynthesis?.cancel();
+          if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+          const mime = data.audio_mime || "audio/mp3";
+          const audio = new Audio(`data:${mime};base64,${data.audio_base64}`);
+          currentAudio = audio;
+          sarvamSpeaking = true;
+          statusEl.textContent = "Tutor speaking...";
+          audio.onended = () => { sarvamSpeaking = false; statusEl.textContent = "Camera + Mic live"; };
+          audio.onerror = () => { sarvamSpeaking = false; statusEl.textContent = "Audio playback error"; };
+          await audio.play();
+        } else {
+          statusEl.textContent = "Camera + Mic live";
+        }
+      } catch (err) {
+        sarvamSpeaking = false;
+        statusEl.textContent = "Voice error: " + err.message;
+      }
+    }
+
+    async function checkFrame() {
+      if (!stream || busy || !video.videoWidth) return;
+      busy = true;
+      try {
+        const sx = Math.floor(video.videoWidth * ROI.x);
+        const sy = Math.floor(video.videoHeight * ROI.y);
+        const sw = Math.floor(video.videoWidth * ROI.w);
+        const sh = Math.floor(video.videoHeight * ROI.h);
+        const targetW = 480;
+        const targetH = Math.max(120, Math.round(targetW * (sh / Math.max(1, sw))));
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(video, sx, sy, sw, sh, 0, 0, targetW, targetH);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+
+        const t0 = performance.now();
+        const res = await fetch("/api/v1/amve/execute-frame", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            session_id: "tier1_camera_test",
+            template_name: skillSelect.value,
+            image_base64: dataUrl,
+          }),
+        });
+        const rtt = Math.round(performance.now() - t0);
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || "Request failed");
+        }
+
+        const r = data.result;
+        const q = data.frame_quality || {};
+        verdictBadge.className = "badge " + (r.verdict || "");
+        verdictBadge.textContent = r.verdict || "UNKNOWN";
+        feedbackBox.textContent = r.spoken_feedback || "Koi feedback nahi.";
+        metricsEl.textContent =
+          `Sharpness: ${q.sharpness ?? "—"} | Brightness: ${q.brightness ?? "—"} | ` +
+          `Loss: ${r.composite_loss ?? "—"} | Latency: ${rtt}ms`;
+        detailsEl.textContent = JSON.stringify({
+          frame_quality: q,
+          observed_features: data.observed_features,
+          localized_errors: r.localized_errors,
+        }, null, 2);
+
+        drawAnnotations(r.corrective_annotations, r.verdict);
+        maybeSpeak(r.spoken_feedback);
+      } catch (err) {
+        statusEl.textContent = "Error: " + err.message;
+      } finally {
+        busy = false;
+      }
+    }
+
+    startBtn.addEventListener("click", async () => {
+      try {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: "environment", width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: false,
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          micBtn.disabled = false;
+          statusEl.textContent = "Camera + Mic live";
+        } catch (micErr) {
+          micStream = null;
+          micBtn.disabled = true;
+          statusEl.textContent = "Camera live (Mic blocked: " + micErr.message + ")";
+        }
+        video.srcObject = stream;
+        startBtn.disabled = true;
+        checkBtn.disabled = false;
+        stopBtn.disabled = false;
+        if (timer) clearInterval(timer);
+        timer = setInterval(() => {
+          if (autoChk.checked && !isRecording) checkFrame();
+        }, 1500);
+      } catch (err) {
+        statusEl.textContent = "Camera blocked: " + err.message;
+      }
+    });
+
+    micBtn.addEventListener("click", async () => {
+      if (!micStream) return;
+      if (!isRecording) {
+        window.speechSynthesis?.cancel();
+        if (currentAudio) { currentAudio.pause(); currentAudio = null; sarvamSpeaking = false; }
+        audioChunks = [];
+        frameStartBlob = await captureFullFrameBlob();
+        const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+          ? "audio/webm;codecs=opus"
+          : "audio/webm";
+        mediaRecorder = new MediaRecorder(micStream, { mimeType: mime });
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) audioChunks.push(e.data);
+        };
+        mediaRecorder.onstop = async () => {
+          const endBlob = await captureFullFrameBlob();
+          const audioBlob = new Blob(audioChunks, { type: "audio/webm" });
+          if (audioBlob.size < 1000) {
+            statusEl.textContent = "Voice clip bahut chhota tha — dobara bolo.";
+            return;
+          }
+          await sendVoiceTurn(audioBlob, frameStartBlob, endBlob);
+        };
+        mediaRecorder.start();
+        isRecording = true;
+        micBtn.textContent = "Stop & Send Voice";
+        micBtn.style.background = "#e11d48";
+        micBtn.style.borderColor = "#fb7185";
+        statusEl.textContent = "Listening... (bolkar dobara click karo)";
+      } else {
+        isRecording = false;
+        micBtn.textContent = "Speak (Ask Tutor)";
+        micBtn.style.background = "";
+        micBtn.style.borderColor = "";
+        if (mediaRecorder && mediaRecorder.state !== "inactive") {
+          mediaRecorder.stop();
+        }
+      }
+    });
+
+    stopBtn.addEventListener("click", () => {
+      if (timer) { clearInterval(timer); timer = null; }
+      if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+      }
+      isRecording = false;
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+      }
+      if (micStream) {
+        micStream.getTracks().forEach(t => t.stop());
+        micStream = null;
+      }
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+      sarvamSpeaking = false;
+      video.srcObject = null;
+      clearOverlay();
+      window.speechSynthesis?.cancel();
+      statusEl.textContent = "Camera stopped";
+      startBtn.disabled = false;
+      micBtn.disabled = true;
+      micBtn.textContent = "Speak (Ask Tutor)";
+      micBtn.style.background = "";
+      micBtn.style.borderColor = "";
+      checkBtn.disabled = true;
+      stopBtn.disabled = true;
+    });
+
+    checkBtn.addEventListener("click", checkFrame);
+
+    // Optional Checkpoint 3 shared TeachingSession binding (?session_id=ts_...)
+    const _cp3SessionId = new URLSearchParams(window.location.search).get("session_id");
+    if (_cp3SessionId) {
+      (async () => {
+        try {
+          const br = await fetch(`/api/v1/cp3/sessions/${_cp3SessionId}/bind`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ companion_kind: "camera" }),
+          });
+          if (!br.ok) return;
+          await fetch(`/api/v1/cp3/sessions/${_cp3SessionId}/ack`, { method: "POST" });
+          const sr = await fetch(`/api/v1/cp3/sessions/${_cp3SessionId}`);
+          if (sr.ok) {
+            const s = await sr.json();
+            statusEl.textContent = `${s.target_skill} • Step ${s.current_step_index}/${s.total_steps} (${s.connection_stage})`;
+            feedbackBox.innerHTML = `<b>${s.lesson_title} (Step ${s.current_step_index}/${s.total_steps}):</b> ${s.current_instruction}`;
+          }
+        } catch {
+          // Non-fatal standalone fallback
+        }
+      })();
+    }
+  </script>
+</body>
+</html>
