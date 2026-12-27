@@ -3,143 +3,113 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HunarVerse AI — Live Multimodal AI Tutor (Sarvam Checkpoint 2)</title>
+  <title>HunarVerse AI — Live AI Tutor Call</title>
   <link rel="stylesheet" href="/demo/static/styles.css" />
 </head>
 <body>
-  <div class="shell">
-    <header class="topbar">
-      <div class="brand">
-        <div class="logo-dot"></div>
+  <div class="call-shell">
+    <!-- Pre-call setup view -->
+    <section id="setupView" class="setup-card">
+      <div class="brand-row">
+        <div class="brand-orb"></div>
         <div>
           <h1>HunarVerse AI</h1>
-          <p class="subtitle">Your Personal AI Skill Tutor &bull; <span class="accent">Powered by Sarvam AI</span></p>
+          <p class="muted">Hands-Free Live AI Skill Tutor &bull; <span class="accent">Powered by Sarvam AI</span></p>
         </div>
       </div>
-      <div class="topbar-right">
-        <label class="lang-wrap">
-          <span>Language</span>
+
+      <div class="setup-grid">
+        <label class="field">
+          <span>Skill &amp; Lesson</span>
+          <select id="lessonSelect">
+            <option value="ppt_animations" selected>Microsoft PowerPoint — Object Animations</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Preferred Language</span>
           <select id="languageSelect">
             <option value="hi-IN" selected>Hindi (hi-IN)</option>
             <option value="en-IN">English (en-IN)</option>
           </select>
         </label>
-        <span id="sessionBadge" class="badge neutral">Session Ready</span>
+        <label class="field">
+          <span>Observation Mode</span>
+          <select id="modeSelect">
+            <option value="screen" selected>Screen Sharing (Desktop / Browser App)</option>
+            <option value="camera">Camera (Physical / Vocational Activity)</option>
+          </select>
+        </label>
       </div>
-    </header>
 
-    <section class="lesson-bar">
-      <div class="lesson-info">
-        <div class="lesson-meta">
-          <strong id="skillTitle">Microsoft PowerPoint</strong>
-          <span class="sep">&rsaquo;</span>
-          <span id="moduleTitle">Object Animations</span>
-          <span class="pill-fixture" id="sourceLabel">DEMO_FIXTURE</span>
-        </div>
-        <div class="step-line">
-          <span id="stepCounter" class="step-counter">Step 1 of 3</span>
-          <span id="stepTitle" class="step-title">Open the Animations tab</span>
-        </div>
-      </div>
-      <div class="step-dots" id="stepDots"></div>
+      <button id="startCallBtn" class="start-btn">Start Live Session</button>
+      <p class="privacy-note">
+        Requires explicit screen/camera and microphone permission. Nothing is recorded permanently.
+      </p>
     </section>
 
-    <section class="pipeline-strip" id="pipelineStrip">
-      <div class="pipe-node" data-stage="capture">Screen Capture</div>
-      <span class="pipe-arrow">&rarr;</span>
-      <div class="pipe-node" data-stage="ocr">Ribbon OCR</div>
-      <span class="pipe-arrow">&rarr;</span>
-      <div class="pipe-node" data-stage="llm">Sarvam LLM</div>
-      <span class="pipe-arrow">&rarr;</span>
-      <div class="pipe-node" data-stage="tts">Bulbul TTS</div>
-      <span class="pipe-arrow">&rarr;</span>
-      <div class="pipe-node" data-stage="audio">Voice Feedback</div>
+    <!-- Active hands-free video-call view -->
+    <section id="callView" class="call-view hidden">
+      <header class="call-header">
+        <div class="header-left">
+          <div class="mini-orb"></div>
+          <div>
+            <strong>HunarVerse AI</strong>
+            <div class="lesson-sub" id="lessonBanner">Microsoft PowerPoint &rsaquo; Step 1/3: Open the Animations tab</div>
+          </div>
+        </div>
+        <div class="header-badges">
+          <span id="callStatusPill" class="pill run">CONNECTING</span>
+          <span id="micIndicator" class="pill neutral">MIC OFF</span>
+          <span id="shareIndicator" class="pill neutral">NO SHARE</span>
+        </div>
+      </header>
+
+      <main class="stage-grid">
+        <div class="media-stage">
+          <video id="liveVideo" autoplay muted playsinline></video>
+          <div id="videoHint" class="video-hint">Waiting for visual stream...</div>
+          <canvas id="captureCanvas" class="hidden"></canvas>
+        </div>
+
+        <aside class="tutor-stage">
+          <div class="avatar-wrap" id="avatarWrap">
+            <div class="avatar-ring"></div>
+            <div class="avatar-core">AI</div>
+          </div>
+          <div class="waveform" id="waveform">
+            <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+          </div>
+          <div id="stateLabel" class="state-label">Connecting...</div>
+          <div id="captionBox" class="caption-box">
+            Your tutor is watching and listening hands-free. Just work naturally or speak anytime.
+          </div>
+          <div class="sarvam-chips">
+            <span class="chip" id="chipSaaras">Saaras v4</span>
+            <span class="chip" id="chipLlm">Sarvam 105B</span>
+            <span class="chip" id="chipBulbul">Bulbul v3</span>
+          </div>
+        </aside>
+      </main>
+
+      <!-- Primary video-call controls ONLY (no Ask/Watch/Check buttons) -->
+      <footer class="call-controls">
+        <button id="muteMicBtn" class="ctrl-btn">Mute Mic</button>
+        <button id="toggleCamBtn" class="ctrl-btn">Camera</button>
+        <button id="toggleShareBtn" class="ctrl-btn">Stop Share</button>
+        <button id="pauseBtn" class="ctrl-btn">Pause</button>
+        <button id="endCallBtn" class="ctrl-btn end">End Call</button>
+      </footer>
+
+      <details class="diagnostics">
+        <summary>Advanced Diagnostics &amp; Manual Fallback</summary>
+        <div class="diag-body">
+          <div id="diagMeta" class="diag-meta">Waiting for first live observation tick...</div>
+          <button id="diagCheckBtn" class="small-btn">Run Manual Verification Tick</button>
+        </div>
+      </details>
     </section>
-
-    <main class="grid">
-      <section class="card preview-card">
-        <div class="card-head">
-          <h2>Live Screen Observation</h2>
-          <div class="preview-meta">
-            <label class="toggle">
-              <input type="checkbox" id="autoObserveToggle" checked />
-              <span>Auto-Observe (2.5s)</span>
-            </label>
-            <span id="captureStatus" class="badge neutral">Not Sharing</span>
-          </div>
-        </div>
-        <div class="video-wrap">
-          <video id="screenVideo" autoplay muted playsinline></video>
-          <div id="videoPlaceholder" class="video-placeholder">
-            <p>Click <strong>Share Screen</strong> and select your actual <strong>Microsoft PowerPoint</strong> window.</p>
-          </div>
-        </div>
-        <canvas id="captureCanvas" class="hidden"></canvas>
-        <div class="verdict-row">
-          <div class="kv"><span class="k">Expected</span><span class="v" id="expectedText">Animations tab active</span></div>
-          <div class="kv"><span class="k">Observed</span><span class="v" id="observedText">Waiting for screen...</span></div>
-          <div class="kv"><span class="k">Verdict</span><span class="badge neutral" id="verdictBadge">WAITING</span></div>
-        </div>
-        <div class="obs-foot" id="obsMeta">No observation yet.</div>
-      </section>
-
-      <aside class="card activity-card">
-        <div class="card-head">
-          <h2>Sarvam AI &mdash; Live Activity</h2>
-          <span class="badge neutral" id="totalLatency">-- ms</span>
-        </div>
-        <div class="activity-list" id="activityList">
-          <div class="act-item" id="act-saaras">
-            <div class="act-top"><strong>Saaras STT</strong><span class="badge neutral">READY</span></div>
-            <div class="act-model">saaras:v4</div>
-            <div class="act-detail">Waiting for learner voice question</div>
-          </div>
-          <div class="act-item" id="act-llm">
-            <div class="act-top"><strong>Sarvam LLM</strong><span class="badge neutral">READY</span></div>
-            <div class="act-model">sarvam-105b-conversations</div>
-            <div class="act-detail">Waiting for screen observation or question</div>
-          </div>
-          <div class="act-item" id="act-bulbul">
-            <div class="act-top"><strong>Bulbul TTS</strong><span class="badge neutral">READY</span></div>
-            <div class="act-model">bulbul:v3 &bull; priya</div>
-            <div class="act-detail">Waiting to synthesize native-language speech</div>
-          </div>
-          <div class="act-item" id="act-ocr">
-            <div class="act-top"><strong>Ribbon OCR</strong><span class="badge neutral">READY</span></div>
-            <div class="act-model">rapidocr-onnxruntime</div>
-            <div class="act-detail">Reads active PowerPoint toolbar controls</div>
-          </div>
-        </div>
-
-        <div class="transcript-box" id="transcriptBox">
-          <span class="k">Recognized Question (Saaras)</span>
-          <div id="transcriptText">Click <strong>Ask Tutor (Mic)</strong> to ask in Hindi or Hinglish.</div>
-        </div>
-      </aside>
-    </main>
-
-    <section class="tutor-bar">
-      <div class="tutor-copy">
-        <div class="tutor-label">AI Tutor Feedback</div>
-        <div id="feedbackText" class="feedback-text">
-          Share your PowerPoint screen and open any tab (Home, Transitions, or Animations) to begin.
-        </div>
-      </div>
-      <div class="audio-indicator" id="audioIndicator">
-        <div class="eq"><span></span><span></span><span></span><span></span></div>
-        <span id="audioStatus">Audio Idle</span>
-      </div>
-    </section>
-
-    <footer class="controls">
-      <button id="shareBtn" class="btn primary">Share Screen</button>
-      <button id="checkBtn" class="btn">Check My Step</button>
-      <button id="askBtn" class="btn">Ask Tutor (Mic)</button>
-      <button id="repeatBtn" class="btn">Repeat Explanation</button>
-      <button id="stopBtn" class="btn danger">Stop Sharing</button>
-      <button id="resetBtn" class="btn ghost">Reset Demo</button>
-    </footer>
   </div>
+
   <audio id="tutorAudio" class="hidden"></audio>
   <script src="/demo/static/app.js"></script>
 </body>

@@ -1,360 +1,379 @@
 /**
- * HunarVerse AI — Module 7.5 live PowerPoint AI Tutor frontend controller.
- * Uses browser getDisplayMedia() + Canvas + MediaRecorder + real Sarvam APIs.
+ * HunarVerse AI — Hands-Free Live AI Video Call Controller (Module 7.7).
+ * Automatically runs continuous visual observation (/api/v1/rt/live-tick),
+ * Web Audio API Voice Activity Detection (VAD), barge-in interruption,
+ * Sarvam Saaras v4 STT, Sarvam 105B LLM, and Sarvam Bulbul v3 TTS.
  */
 
 const state = {
   sessionId: null,
-  lesson: null,
-  stream: null,
-  autoTimer: null,
-  inFlight: false,
-  isPlayingAudio: false,
-  lastFrameHash: null,
-  lastAudioBase64: null,
-  lastFeedbackSpoken: "",
+  language: "hi-IN",
+  active: false,
+  paused: false,
+  micMuted: false,
+  videoStream: null,
+  micStream: null,
+  mode: "screen",
+  obsTimer: null,
+  obsInFlight: false,
+  tutorSpeaking: false,
+  audioCtx: null,
+  analyser: null,
+  vadRaf: null,
   mediaRecorder: null,
-  audioChunks: [],
-  recording: false,
+  speechChunks: [],
+  userSpeaking: false,
+  silenceStartMs: 0,
+  generationId: 0,
 };
 
 const el = (id) => document.getElementById(id);
 
-/** Set a badge text and visual tone class. */
-function setBadge(node, text, tone = "neutral") {
-  node.textContent = text;
-  node.className = `badge ${tone}`;
+/** Update reactive call status pill, avatar ring, and label from real events. */
+function setCallStatus(statusText, labelText, tone = "run", avatarMode = "") {
+  const pill = el("callStatusPill");
+  pill.textContent = statusText;
+  pill.className = `pill ${tone}`;
+  el("stateLabel").textContent = labelText;
+  const wrap = el("avatarWrap");
+  wrap.className = `avatar-wrap ${avatarMode}`;
 }
 
-/** Highlight active pipeline stage based on real request lifecycle. */
-function highlightPipelineStage(activeStage, doneStages = []) {
-  document.querySelectorAll(".pipe-node").forEach((node) => {
-    const st = node.dataset.stage;
-    node.classList.remove("active", "done");
-    if (doneStages.includes(st)) node.classList.add("done");
-    if (st === activeStage) node.classList.add("active");
+/** Update live equalizer bars using actual mic/audio RMS energy [0..1]. */
+function renderWaveform(level, color = "#38bdf8") {
+  const bars = el("waveform").querySelectorAll("span");
+  bars.forEach((bar, i) => {
+    const scale = 0.45 + Math.abs(Math.sin(performance.now() / 120 + i));
+    const h = Math.max(5, Math.min(28, Math.round(5 + level * 26 * scale)));
+    bar.style.height = `${h}px`;
+    bar.style.background = level > 0.04 ? color : "#334155";
   });
 }
 
-/** Render lesson header and step progress dots. */
-function renderLesson(lesson, session) {
-  if (!lesson) return;
-  el("skillTitle").textContent = lesson.skill_name;
-  el("moduleTitle").textContent = lesson.module_title;
-  el("sourceLabel").textContent = lesson.source_label.split(" ")[0];
-
-  const idx = session ? session.current_step_index : 0;
-  const step = lesson.steps[idx] || lesson.steps[0];
-  el("stepCounter").textContent = `Step ${idx + 1} of ${lesson.steps.length}`;
-  el("stepTitle").textContent = step.title;
-  el("expectedText").textContent = step.expected_state.state_name;
-
-  const dots = el("stepDots");
-  dots.innerHTML = "";
-  lesson.steps.forEach((s, i) => {
-    const d = document.createElement("span");
-    d.className = "step-dot";
-    if (session && session.completed_step_ids.includes(s.step_id)) d.classList.add("done");
-    else if (i === idx) d.classList.add("active");
-    dots.appendChild(d);
-  });
-}
-
-/** Update the Sarvam AI Live Activity card from actual backend response records. */
-function updateSarvamActivityPanel(activities = []) {
-  const map = {
-    "Saaras STT": "act-saaras",
-    "Sarvam LLM": "act-llm",
-    "Bulbul TTS": "act-bulbul",
-    "Ribbon OCR": "act-ocr",
-  };
-  for (const act of activities) {
-    const cardId = map[act.product_name];
-    if (!cardId) continue;
-    const card = el(cardId);
-    if (!card) continue;
-    const badge = card.querySelector(".badge");
-    const detail = card.querySelector(".act-detail");
-    const tone =
-      act.status === "COMPLETED" ? "ok" :
-      act.status === "PROCESSING" || act.status === "PLAYING" ? "run" :
-      act.status === "FAILED" ? "bad" :
-      act.status === "UNAVAILABLE" ? "warn" : "neutral";
-    const latencyLabel = act.latency_ms != null ? ` (${Math.round(act.latency_ms)} ms)` : "";
-    setBadge(badge, `${act.status}${latencyLabel}`, tone);
-    detail.textContent = act.output_preview || act.operation;
+/** Interrupt any active tutor speech immediately (barge-in). */
+function interruptTutorSpeech() {
+  state.generationId += 1;
+  const audio = el("tutorAudio");
+  if (!audio.paused) {
+    audio.pause();
+    audio.currentTime = 0;
+  }
+  if (state.tutorSpeaking) {
+    state.tutorSpeaking = false;
+    setCallStatus("INTERRUPTED", "Listening to you...", "warn", "listening");
   }
 }
 
-/** Play real Sarvam Bulbul WAV audio and sync equalizer indicator. */
-async function playTutorAudio(base64Wav) {
-  if (!base64Wav) return;
-  state.lastAudioBase64 = base64Wav;
+/** Play real Sarvam Bulbul v3 WAV audio with generation guard. */
+async function playTutorAudio(base64Wav, genId) {
+  if (!base64Wav || genId !== state.generationId || !state.active) return;
   const audio = el("tutorAudio");
-  const indicator = el("audioIndicator");
-  const statusEl = el("audioStatus");
-
   audio.pause();
   audio.src = `data:audio/wav;base64,${base64Wav}`;
-  state.isPlayingAudio = true;
-  indicator.classList.add("playing");
-  statusEl.textContent = "Playing Bulbul TTS...";
-  highlightPipelineStage("audio", ["capture", "ocr", "llm", "tts"]);
+  state.tutorSpeaking = true;
+  setCallStatus("TUTOR SPEAKING", "Speaking...", "ok", "speaking");
 
   return new Promise((resolve) => {
-    const finish = () => {
-      state.isPlayingAudio = false;
-      indicator.classList.remove("playing");
-      statusEl.textContent = "Audio Ready";
-      highlightPipelineStage(null, ["capture", "ocr", "llm", "tts", "audio"]);
+    const done = () => {
+      state.tutorSpeaking = false;
+      if (state.active && !state.paused) {
+        setCallStatus("WATCHING & LISTENING", "Waiting for your action...", "run", "");
+      }
       resolve();
     };
-    audio.onended = finish;
-    audio.onerror = () => {
-      statusEl.textContent = "Playback Blocked";
-      finish();
-    };
-    audio.play().catch(() => {
-      statusEl.textContent = "Click Repeat to Play";
-      finish();
-    });
+    audio.onended = done;
+    audio.onerror = done;
+    audio.play().catch(done);
   });
 }
 
-/** Replay cached Bulbul WAV audio without calling the API again. */
-async function repeatExplanation() {
-  if (state.lastAudioBase64) {
-    await playTutorAudio(state.lastAudioBase64);
+/** Start screen sharing or camera stream based on chosen mode. */
+async function startVisualStream(mode) {
+  stopVisualStream();
+  state.mode = mode;
+  if (mode === "screen") {
+    state.videoStream = await navigator.mediaDevices.getDisplayMedia({
+      video: true,
+      audio: false,
+    });
+  } else {
+    state.videoStream = await navigator.mediaDevices.getUserMedia({
+      video: true,
+      audio: false,
+    });
   }
+  el("liveVideo").srcObject = state.videoStream;
+  el("videoHint").classList.add("hidden");
+  el("shareIndicator").textContent = mode === "screen" ? "SCREEN LIVE" : "CAMERA LIVE";
+  el("shareIndicator").className = "pill ok";
+  el("toggleShareBtn").textContent = "Stop Share";
+  state.videoStream.getVideoTracks()[0].onended = stopVisualStream;
 }
 
-/** Capture current video frame into JPEG Blob + lightweight change fingerprint. */
-async function captureCurrentFrame() {
-  const video = el("screenVideo");
-  if (!video.srcObject || video.videoWidth === 0 || video.videoHeight === 0) return null;
+/** Stop active screen/camera video stream. */
+function stopVisualStream() {
+  if (state.videoStream) {
+    state.videoStream.getTracks().forEach((t) => t.stop());
+    state.videoStream = null;
+  }
+  el("liveVideo").srcObject = null;
+  el("videoHint").classList.remove("hidden");
+  el("shareIndicator").textContent = "NO SHARE";
+  el("shareIndicator").className = "pill neutral";
+  el("toggleShareBtn").textContent = "Share Screen";
+}
+
+/** Capture current video frame into JPEG Blob and send to Module 7.7 /live-tick. */
+async function runLiveObservationTick(force = false) {
+  if (!state.active || state.paused || state.obsInFlight || !state.videoStream) return;
+  const video = el("liveVideo");
+  if (video.videoWidth === 0 || video.videoHeight === 0) return;
 
   const canvas = el("captureCanvas");
-  const maxW = 1440;
+  const maxW = 1280;
   const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
   canvas.width = Math.round(video.videoWidth * scale);
   canvas.height = Math.round(video.videoHeight * scale);
-  const ctx = canvas.getContext("2d");
-  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
 
-  // Sample lightweight top-ribbon pixel signature to skip unchanged frames
-  const strip = ctx.getImageData(0, 0, canvas.width, Math.max(40, Math.round(canvas.height * 0.25))).data;
-  let sum = 0;
-  for (let i = 0; i < strip.length; i += 400) {
-    sum = (sum + strip[i] + strip[i + 1] + strip[i + 2]) % 100000007;
-  }
-  const hash = `${canvas.width}x${canvas.height}:${sum}`;
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.8));
+  if (!blob) return;
 
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
-  return { blob, hash };
-}
-
-/** Send captured screenshot to backend for dynamic OCR + verification + Sarvam feedback. */
-async function submitObservation(force = false) {
-  if (state.inFlight || (!force && state.isPlayingAudio)) return;
-  const frame = await captureCurrentFrame();
-  if (!frame || !frame.blob) return;
-  if (!force && frame.hash === state.lastFrameHash) return;
-
-  state.inFlight = true;
-  state.lastFrameHash = frame.hash;
-  highlightPipelineStage("ocr", ["capture"]);
-  setBadge(el("sessionBadge"), "Analyzing Screen", "run");
-
+  state.obsInFlight = true;
+  const tickGen = state.generationId;
   try {
     const fd = new FormData();
     fd.append("session_id", state.sessionId);
-    fd.append("language", el("languageSelect").value);
-    fd.append("synthesize_audio", "true");
-    fd.append("screenshot", frame.blob, "screen.jpg");
+    fd.append("language", state.language);
+    fd.append("force", String(force));
+    fd.append("screenshot", blob, "frame.jpg");
 
-    const resp = await fetch("/api/v1/demo/observe", { method: "POST", body: fd });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const resp = await fetch("/api/v1/rt/live-tick", { method: "POST", body: fd });
+    if (!resp.ok) return;
     const data = await resp.json();
 
-    highlightPipelineStage("tts", ["capture", "ocr", "llm"]);
-    renderLesson(state.lesson, data.session);
-
-    el("observedText").textContent = data.observed_state.current_application_state;
-    const v = data.verification.verdict;
-    const vTone = v === "CORRECT" ? "ok" : v === "INCORRECT" ? "bad" : "warn";
-    setBadge(el("verdictBadge"), v, vTone);
-    el("obsMeta").textContent =
-      `OCR: ${data.observed_state.ocr_latency_ms} ms | ` +
-      `Evidence: ${(data.observed_state.supporting_evidence || []).join(", ") || "none"}`;
-    el("totalLatency").textContent = `${Math.round(data.total_latency_ms)} ms`;
-
-    el("feedbackText").textContent = data.feedback.spoken_feedback;
-    updateSarvamActivityPanel(data.activities);
-    setBadge(el("sessionBadge"), "Live Tutoring", "ok");
-
-    // Avoid repeating identical spoken correction back-to-back during auto-observe
-    const speakNow = force || data.feedback.spoken_feedback !== state.lastFeedbackSpoken;
-    state.lastFeedbackSpoken = data.feedback.spoken_feedback;
-    if (speakNow && data.audio_base64) {
-      await playTutorAudio(data.audio_base64);
-    } else {
-      highlightPipelineStage(null, ["capture", "ocr", "llm"]);
+    if (data.skipped) {
+      el("diagMeta").textContent = `Skipped unchanged frame (diff=${data.mad}, ${data.change_detect_ms}ms)`;
+      return;
     }
-  } catch (err) {
-    el("obsMeta").textContent = `Observation error: ${err.message}`;
-    setBadge(el("sessionBadge"), "Error", "bad");
+
+    if (data.current_step) {
+      el("lessonBanner").textContent = `${data.current_step.title} — ${data.current_step.instruction}`;
+    }
+    el("diagMeta").textContent =
+      `Tab: ${data.observed_state?.active_ui_tab} | OCR: ${data.ocr_ms}ms | ` +
+      `LLM: ${data.llm_ms}ms | TTS: ${data.tts_ms ?? "--"}ms | Policy: ${data.intervention?.intervention_type}`;
+
+    if (data.should_speak && tickGen === state.generationId) {
+      el("captionBox").textContent = data.caption;
+      el("chipLlm").textContent = data.llm_model || "Sarvam 105B";
+      el("chipBulbul").textContent = data.tts_ms ? `Bulbul ${Math.round(data.tts_ms)}ms` : "Bulbul v3";
+      if (data.audio_base64) await playTutorAudio(data.audio_base64, tickGen);
+    }
   } finally {
-    state.inFlight = false;
+    state.obsInFlight = false;
   }
 }
 
-/** Start browser screen sharing via getDisplayMedia() and optional auto-observation. */
-async function startScreenCapture() {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-    alert("Screen sharing is not supported in this browser.");
-    return;
-  }
-  try {
-    state.stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
-    const video = el("screenVideo");
-    video.srcObject = state.stream;
-    el("videoPlaceholder").classList.add("hidden");
-    setBadge(el("captureStatus"), "Sharing Live", "ok");
-    highlightPipelineStage("capture");
+/** Start continuous hands-free microphone listening with real Web Audio API VAD. */
+async function startMicrophoneVAD() {
+  state.micStream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  });
+  el("micIndicator").textContent = "MIC LIVE";
+  el("micIndicator").className = "pill ok";
 
-    state.stream.getVideoTracks()[0].onended = stopScreenCapture;
+  state.audioCtx = new AudioContext();
+  const src = state.audioCtx.createMediaStreamSource(state.micStream);
+  state.analyser = state.audioCtx.createAnalyser();
+  state.analyser.fftSize = 512;
+  src.connect(state.analyser);
 
-    if (state.autoTimer) clearInterval(state.autoTimer);
-    state.autoTimer = setInterval(() => {
-      if (el("autoObserveToggle").checked) submitObservation(false);
-    }, 2500);
-    setTimeout(() => submitObservation(true), 800);
-  } catch (err) {
-    setBadge(el("captureStatus"), "Permission Denied", "warn");
-  }
+  const buf = new Uint8Array(state.analyser.fftSize);
+  const VAD_START = 0.085;
+  const SILENCE_MS = 1050;
+
+  const loop = () => {
+    if (!state.active) return;
+    state.analyser.getByteTimeDomainData(buf);
+    let sumSq = 0;
+    for (let i = 0; i < buf.length; i++) {
+      const v = (buf[i] - 128) / 128;
+      sumSq += v * v;
+    }
+    const rms = Math.sqrt(sumSq / buf.length);
+
+    if (state.tutorSpeaking) {
+      renderWaveform(0.38, "#22c55e");
+    } else if (!state.micMuted && !state.paused) {
+      renderWaveform(rms * 3.0, "#38bdf8");
+    } else {
+      renderWaveform(0, "#334155");
+    }
+
+    if (!state.micMuted && !state.paused) {
+      const now = performance.now();
+      if (rms >= VAD_START) {
+        state.silenceStartMs = 0;
+        if (!state.userSpeaking) {
+          interruptTutorSpeech();
+          beginUtteranceRecording();
+        }
+      } else if (state.userSpeaking) {
+        if (!state.silenceStartMs) state.silenceStartMs = now;
+        else if (now - state.silenceStartMs >= SILENCE_MS) {
+          finishUtteranceRecording();
+        }
+      }
+    }
+    state.vadRaf = requestAnimationFrame(loop);
+  };
+  state.vadRaf = requestAnimationFrame(loop);
 }
 
-/** Stop screen sharing and clear periodic observation timer. */
-function stopScreenCapture() {
-  if (state.autoTimer) {
-    clearInterval(state.autoTimer);
-    state.autoTimer = null;
-  }
-  if (state.stream) {
-    state.stream.getTracks().forEach((t) => t.stop());
-    state.stream = null;
-  }
-  el("screenVideo").srcObject = null;
-  el("videoPlaceholder").classList.remove("hidden");
-  setBadge(el("captureStatus"), "Stopped", "neutral");
+/** Begin recording detected learner utterance automatically. */
+function beginUtteranceRecording() {
+  if (!state.micStream) return;
+  state.speechChunks = [];
+  state.userSpeaking = true;
+  setCallStatus("LEARNER SPEAKING", "Listening to your question...", "run", "listening");
+  state.mediaRecorder = new MediaRecorder(state.micStream);
+  state.mediaRecorder.ondataavailable = (e) => {
+    if (e.data.size > 0) state.speechChunks.push(e.data);
+  };
+  state.mediaRecorder.onstop = async () => {
+    const blob = new Blob(state.speechChunks, { type: "audio/webm" });
+    if (blob.size > 800) await handleVoiceUtterance(blob);
+  };
+  state.mediaRecorder.start();
 }
 
-/** Toggle push-to-talk recording -> Sarvam Saaras v4 STT -> Sarvam LLM -> Bulbul TTS. */
-async function toggleMicrophoneRecording() {
-  const btn = el("askBtn");
-  if (state.recording && state.mediaRecorder) {
+/** Finalize learner utterance after VAD detects end of speech. */
+function finishUtteranceRecording() {
+  state.userSpeaking = false;
+  state.silenceStartMs = 0;
+  if (state.mediaRecorder && state.mediaRecorder.state === "recording") {
     state.mediaRecorder.stop();
-    state.recording = false;
-    btn.classList.remove("recording");
-    btn.textContent = "Ask Tutor (Mic)";
-    return;
-  }
-
-  try {
-    const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    state.audioChunks = [];
-    state.mediaRecorder = new MediaRecorder(micStream);
-    state.mediaRecorder.ondataavailable = (e) => {
-      if (e.data.size > 0) state.audioChunks.push(e.data);
-    };
-    state.mediaRecorder.onstop = async () => {
-      micStream.getTracks().forEach((t) => t.stop());
-      const blob = new Blob(state.audioChunks, { type: "audio/webm" });
-      await submitLearnerAudio(blob);
-    };
-    state.mediaRecorder.start();
-    state.recording = true;
-    btn.classList.add("recording");
-    btn.textContent = "Stop & Send";
-  } catch (err) {
-    el("transcriptText").textContent = "Microphone permission denied.";
   }
 }
 
-/** Upload recorded voice question to Sarvam Saaras STT, then ask Sarvam LLM + Bulbul TTS. */
-async function submitLearnerAudio(blob) {
-  el("transcriptText").textContent = "Transcribing with Sarvam Saaras...";
+/** Send detected utterance to Sarvam Saaras v4 -> Sarvam LLM -> Bulbul v3 TTS. */
+async function handleVoiceUtterance(blob) {
+  const genId = state.generationId;
+  setCallStatus("TUTOR THINKING", "Understanding your question...", "run", "");
   try {
     const fd = new FormData();
     fd.append("session_id", state.sessionId);
-    fd.append("language", el("languageSelect").value);
-    fd.append("audio", blob, "question.webm");
+    fd.append("language", state.language);
+    fd.append("audio", blob, "utterance.webm");
 
     const sttResp = await fetch("/api/v1/demo/transcribe", { method: "POST", body: fd });
-    if (!sttResp.ok) throw new Error(`STT HTTP ${sttResp.status}`);
-    const sttData = await sttResp.json();
-    el("transcriptText").textContent = sttData.transcript || "(No speech detected)";
-    updateSarvamActivityPanel([sttData.activity]);
+    if (!sttResp.ok) return;
+    const stt = await sttResp.json();
+    el("chipSaaras").textContent = `Saaras ${Math.round(stt.latency_ms)}ms`;
+    if (!stt.transcript || genId !== state.generationId) {
+      setCallStatus("WATCHING & LISTENING", "Waiting for your action...", "run", "");
+      return;
+    }
 
-    if (!sttData.transcript) return;
+    el("captionBox").textContent = `You: "${stt.transcript}"`;
     const askResp = await fetch("/api/v1/demo/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         session_id: state.sessionId,
-        question: sttData.transcript,
-        language: el("languageSelect").value,
+        question: stt.transcript,
+        language: state.language,
         synthesize_audio: true,
       }),
     });
-    if (!askResp.ok) throw new Error(`Ask HTTP ${askResp.status}`);
-    const askData = await askResp.json();
-    el("feedbackText").textContent = askData.answer;
-    updateSarvamActivityPanel(askData.activities);
-    if (askData.audio_base64) await playTutorAudio(askData.audio_base64);
-  } catch (err) {
-    el("transcriptText").textContent = `Voice error: ${err.message}`;
+    if (!askResp.ok || genId !== state.generationId) return;
+    const ans = await askResp.json();
+    el("captionBox").textContent = ans.answer;
+    el("chipLlm").textContent = `LLM ${Math.round(ans.reasoning_latency_ms)}ms`;
+    el("chipBulbul").textContent = `Bulbul ${Math.round(ans.tts_latency_ms || 0)}ms`;
+    if (ans.audio_base64) await playTutorAudio(ans.audio_base64, genId);
+  } catch {
+    setCallStatus("RECONNECTING", "Connection issue, still watching...", "warn", "");
   }
 }
 
-/** Reset session back to step 1 and clear cached observation. */
-async function resetDemo() {
-  state.lastFrameHash = null;
-  state.lastFeedbackSpoken = "";
-  const resp = await fetch(`/api/v1/demo/reset?session_id=${encodeURIComponent(state.sessionId)}`, {
+/** Single-click Start Live Session: starts screen/camera, VAD mic, and proactive loop. */
+async function startLiveSession() {
+  state.language = el("languageSelect").value;
+  const mode = el("modeSelect").value;
+
+  const sessResp = await fetch(`/api/v1/demo/session/start?language=${encodeURIComponent(state.language)}`, {
     method: "POST",
   });
-  const session = await resp.json();
-  renderLesson(state.lesson, session);
-  el("observedText").textContent = "Waiting for screen...";
-  setBadge(el("verdictBadge"), "WAITING", "neutral");
-  el("feedbackText").textContent = "Demo reset. Share PowerPoint and open a tab to begin.";
-}
-
-/** Bootstrap lesson metadata, create session, and check real Sarvam readiness. */
-async function init() {
-  const [lessonResp, sessResp, healthResp] = await Promise.all([
-    fetch("/api/v1/demo/lesson"),
-    fetch("/api/v1/demo/session/start?language=hi-IN", { method: "POST" }),
-    fetch("/api/v1/demo/health"),
-  ]);
-  state.lesson = await lessonResp.json();
   const session = await sessResp.json();
-  const health = await healthResp.json();
   state.sessionId = session.session_id;
-  renderLesson(state.lesson, session);
-  setBadge(
-    el("sessionBadge"),
-    health.sarvam_configured ? "Sarvam Ready" : "Sarvam Not Configured",
-    health.sarvam_configured ? "ok" : "warn"
-  );
+  state.active = true;
+  state.paused = false;
 
-  el("shareBtn").addEventListener("click", startScreenCapture);
-  el("checkBtn").addEventListener("click", () => submitObservation(true));
-  el("askBtn").addEventListener("click", toggleMicrophoneRecording);
-  el("repeatBtn").addEventListener("click", repeatExplanation);
-  el("stopBtn").addEventListener("click", stopScreenCapture);
-  el("resetBtn").addEventListener("click", resetDemo);
+  el("setupView").classList.add("hidden");
+  el("callView").classList.remove("hidden");
+  setCallStatus("CONNECTING", "Starting visual & voice streams...", "run", "");
+
+  try {
+    await startVisualStream(mode);
+  } catch {
+    el("captionBox").textContent = "Visual permission skipped — voice tutoring is still live.";
+  }
+  try {
+    await startMicrophoneVAD();
+  } catch {
+    el("micIndicator").textContent = "MIC BLOCKED";
+    el("micIndicator").className = "pill warn";
+  }
+
+  setCallStatus("WATCHING & LISTENING", "Watching & listening hands-free", "ok", "");
+  state.obsTimer = setInterval(() => runLiveObservationTick(false), 2000);
+  setTimeout(() => runLiveObservationTick(true), 800);
 }
 
-init();
+/** Cleanly release all media, audio, and timer resources on End Call. */
+function endLiveSession() {
+  state.active = false;
+  interruptTutorSpeech();
+  if (state.obsTimer) clearInterval(state.obsTimer);
+  if (state.vadRaf) cancelAnimationFrame(state.vadRaf);
+  stopVisualStream();
+  if (state.micStream) {
+    state.micStream.getTracks().forEach((t) => t.stop());
+    state.micStream = null;
+  }
+  if (state.audioCtx) {
+    state.audioCtx.close().catch(() => {});
+    state.audioCtx = null;
+  }
+  setCallStatus("SESSION ENDED", "Call ended", "neutral", "");
+  el("callView").classList.add("hidden");
+  el("setupView").classList.remove("hidden");
+}
+
+el("startCallBtn").addEventListener("click", startLiveSession);
+el("muteMicBtn").addEventListener("click", () => {
+  state.micMuted = !state.micMuted;
+  el("muteMicBtn").textContent = state.micMuted ? "Unmute Mic" : "Mute Mic";
+  el("muteMicBtn").classList.toggle("muted", state.micMuted);
+  el("micIndicator").textContent = state.micMuted ? "MIC MUTED" : "MIC LIVE";
+  el("micIndicator").className = state.micMuted ? "pill warn" : "pill ok";
+});
+el("toggleCamBtn").addEventListener("click", () => startVisualStream("camera"));
+el("toggleShareBtn").addEventListener("click", () => {
+  if (state.videoStream) stopVisualStream();
+  else startVisualStream("screen");
+});
+el("pauseBtn").addEventListener("click", () => {
+  state.paused = !state.paused;
+  el("pauseBtn").textContent = state.paused ? "Resume" : "Pause";
+  setCallStatus(
+    state.paused ? "PAUSED" : "WATCHING & LISTENING",
+    state.paused ? "Tutor paused" : "Watching & listening hands-free",
+    state.paused ? "warn" : "ok",
+    ""
+  );
+});
+el("endCallBtn").addEventListener("click", endLiveSession);
+el("diagCheckBtn").addEventListener("click", () => runLiveObservationTick(true));

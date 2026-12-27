@@ -87,6 +87,7 @@ class ObservedState(BaseModel):
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     ocr_latency_ms: float = 0.0
     tab_scores: dict[str, int] = Field(default_factory=dict)
+    ocr_boxes: list[dict[str, object]] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
 
 

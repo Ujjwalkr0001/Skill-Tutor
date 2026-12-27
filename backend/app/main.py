@@ -32,7 +32,23 @@ from backend.app.modules.m05_knowledge.router import router as knowledge_router
 from backend.app.modules.m06_graph.router import router as graph_router
 from backend.app.modules.m07_5_demo.router import router as demo_router
 from backend.app.modules.m07_6_companion.router import router as companion_router
+from backend.app.modules.m07_7_realtime_tutor.router import router as realtime_tutor_router
+from backend.app.modules.m07_8_live_conversation.router import (
+    router as live_conversation_router,
+)
+from backend.app.modules.m07_9_perception.router import router as perception_router
+from backend.app.modules.m07_10_visual_teaching.router import (
+    router as visual_teaching_router,
+)
+from backend.app.modules.m07_11_screen_understanding.router import (
+    router as screen_understanding_router,
+)
 from backend.app.modules.m07_curriculum.router import router as curriculum_router
+from backend.app.modules.m08_skill_verification.router import router as amve_router
+from backend.app.modules.m09_skill_generalization.router import router as m09_router
+from backend.app.modules.m10_resource_discovery.router import router as m10_router
+from backend.app.modules.m11_curriculum_planning.router import router as m11_router
+from backend.app.modules.m12_checkpoint3.router import router as cp3_router
 from backend.app.providers.factory import initialize_providers
 from backend.app.schemas.common import RootInfoResponse
 
@@ -150,17 +166,30 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.db_engine = None
         app.state.db_session_factory = None
 
+    has_sarvam = (
+        settings.sarvam_api_key is not None
+        and bool(settings.sarvam_api_key.get_secret_value().strip())
+    )
     logger.info(
-        "Application started: name=%s version=%s env=%s provider_mode=%s",
+        "Application started: name=%s version=%s env=%s app_factory_mode=%s | "
+        "Live tutor adapters: ocr=rapidocr-onnxruntime llm=%s stt=%s tts=%s",
         settings.app_name,
         settings.app_version,
         settings.environment,
         providers.provider_mode,
+        "sarvam-105b-conversations" if has_sarvam else "fallback",
+        "saaras:v4" if has_sarvam else "unconfigured",
+        "bulbul:v3" if has_sarvam else "unconfigured",
     )
 
     try:
         yield
     finally:
+        from backend.app.providers.sarvam.gemma_vision_provider import (
+            close_shared_sarvam_client,
+        )
+
+        await close_shared_sarvam_client()
         if db_engine is not None:
             await close_database_engine(db_engine)
         logger.info("Application shutting down: name=%s", settings.app_name)
@@ -250,6 +279,16 @@ def create_application(settings: AppSettings | None = None) -> FastAPI:
     app.include_router(curriculum_router)
     app.include_router(demo_router)
     app.include_router(companion_router)
+    app.include_router(realtime_tutor_router)
+    app.include_router(live_conversation_router)
+    app.include_router(perception_router)
+    app.include_router(visual_teaching_router)
+    app.include_router(screen_understanding_router)
+    app.include_router(amve_router)
+    app.include_router(m09_router)
+    app.include_router(m10_router)
+    app.include_router(m11_router)
+    app.include_router(cp3_router)
 
     return app
 

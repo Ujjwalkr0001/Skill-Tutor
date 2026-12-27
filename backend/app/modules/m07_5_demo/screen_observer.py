@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
+import threading
 import time
 import uuid
 from typing import Any
@@ -31,6 +33,13 @@ _TAB_SIGNATURES: dict[str, tuple[str, ...]] = {
         "bullets",
         "align text",
         "convert to smartart",
+        "dictate",
+        "designer",
+        "format painter",
+        "cut",
+        "copy",
+        "bold",
+        "italic",
     ),
     "Insert": (
         "tables",
@@ -42,16 +51,31 @@ _TAB_SIGNATURES: dict[str, tuple[str, ...]] = {
         "icons",
         "smartart",
         "chart",
-        "header & footer",
+        "header",
+        "footer",
         "wordart",
         "date & time",
         "slide number",
         "equation",
         "symbol",
         "text box",
+        "comment",
+        "link",
+        "action",
+        "video",
+        "audio",
+    ),
+    "Design": (
+        "themes",
+        "variants",
+        "customize",
+        "slide size",
+        "format background",
+        "designer",
     ),
     "Transitions": (
         "transition to this slide",
+        "transition",
         "morph",
         "push",
         "wipe",
@@ -64,6 +88,9 @@ _TAB_SIGNATURES: dict[str, tuple[str, ...]] = {
         "apply to all",
         "advance slide",
         "on mouse click",
+        "after:",
+        "effect options",
+        "cut",
     ),
     "Animations": (
         "advanced animation",
@@ -85,6 +112,13 @@ _TAB_SIGNATURES: dict[str, tuple[str, ...]] = {
         "bounce",
         "delay",
         "start:",
+        "on click",
+        "with previous",
+        "after previous",
+        "duration",
+        "effect options",
+        "none",
+        "fade",
     ),
     "Slide Show": (
         "from beginning",
@@ -96,12 +130,39 @@ _TAB_SIGNATURES: dict[str, tuple[str, ...]] = {
         "rehearse timings",
         "record slide show",
         "monitors",
+        "presenter view",
+        "use subtitles",
+        "record",
     ),
 }
 
 _TAB_HEADER_WORDS = {"home", "insert", "draw", "design", "transitions", "animations", "slide show"}
 
 _OCR_ENGINE: Any | None = None
+_OCR_LOCK = threading.Lock()
+# Per-session Tier-0 cache: {session_id: (32x18_gray_thumb, monotonic_ts, observed_state)}
+_FRAME_CACHE: dict[str, tuple[np.ndarray, float, ObservedState]] = {}
+_CACHE_LOCK = threading.Lock()
+
+
+def _compute_thumbnail(img: Image.Image) -> np.ndarray:
+    """
+    Input:
+        img (Image.Image):
+            Decoded RGB image from any desktop screen, mobile screen, or camera frame.
+
+    Processing:
+        1. Convert image to grayscale and resize to a tiny 32x18 matrix for fast diffing.
+
+    Output:
+        np.ndarray:
+            Float32 grayscale thumbnail array used for perceptual MAD change detection.
+
+    Edge Cases Considered:
+        - Modality- and platform-independent; works identically on screens and cameras.
+    """
+    tiny = img.convert("L").resize((32, 18), Image.Resampling.BILINEAR)
+    return np.asarray(tiny, dtype=np.float32)
 
 
 def _get_ocr_engine() -> Any:
@@ -110,8 +171,8 @@ def _get_ocr_engine() -> Any:
         None.
 
     Processing:
-        1. Lazily instantiate `RapidOCR` once per process so model weights load
-           only when the first screenshot observation runs.
+        1. Lazily instantiate `RapidOCR` once per process with CPU-tuned settings
+           (`det_limit_side_len=480`) so model weights load only on first observation.
 
     Output:
         Any:
@@ -119,12 +180,13 @@ def _get_ocr_engine() -> Any:
 
     Edge Cases Considered:
         - Lazy loading keeps FastAPI startup fast and avoids unused memory overhead.
+        - Smaller `det_limit_side_len` cuts CPU detection latency across all platforms.
     """
     global _OCR_ENGINE
     if _OCR_ENGINE is None:
         from rapidocr_onnxruntime import RapidOCR
 
-        _OCR_ENGINE = RapidOCR()
+        _OCR_ENGINE = RapidOCR(det_limit_side_len=480)
     return _OCR_ENGINE
 
 
@@ -188,15 +250,24 @@ def identify_active_tab_from_boxes(
         - Correctly distinguishes `Animations` vs `Transitions` even when both words
           appear side by side in the tab header bar.
     """
+    # Detect tab header row even when OCR merges adjacent tab labels (e.g. FileHomeInsert...)
     header_ys = [
-        y for txt, y, _conf in items if txt.strip().lower() in _TAB_HEADER_WORDS
+        y
+        for txt, y, _conf in items
+        if txt.strip().lower() in _TAB_HEADER_WORDS
+        or sum(1 for w in _TAB_HEADER_WORDS if w in txt.strip().lower()) >= 3
     ]
-    ribbon_start_y = (float(np.median(header_ys)) + 10.0) if header_ys else 0.0
+    if not header_ys:
+        return "UNCERTAIN", {tab: 0 for tab in _TAB_SIGNATURES}, [], 0.1
+
+    median_y = float(np.median(header_ys))
+    ribbon_start_y = median_y + 8.0
+    ribbon_end_y = median_y + 145.0
 
     toolbar_texts = [
         (txt.strip(), conf)
         for txt, y, conf in items
-        if y > ribbon_start_y and txt.strip()
+        if ribbon_start_y < y <= ribbon_end_y and txt.strip()
     ]
     joined_lower = " | ".join(t.lower() for t, _ in toolbar_texts)
 
@@ -224,67 +295,209 @@ def identify_active_tab_from_boxes(
 def extract_screen_observations(
     image_bytes: bytes,
     session_id: str,
-) -> ObservedState:
+    *,
+    allow_cache: bool = False,
+    max_cache_age_s: float = 4.0,
+    diff_threshold: float = 3.5,
+    non_blocking: bool = False,
+) -> ObservedState | None:
     """
     Input:
         image_bytes (bytes):
-            Actual raw screenshot bytes captured from the learner's screen.
+            Actual raw screenshot/camera frame bytes captured from the learner's device.
         session_id (str):
             Active tutoring session identifier.
+        allow_cache (bool):
+            When True, reuse the session's cached `ObservedState` if the frame has not
+            materially changed within `max_cache_age_s`.
+        max_cache_age_s (float):
+            Maximum age in seconds for a cached observation to be reused.
+        diff_threshold (float):
+            Maximum grayscale thumbnail MAD below which a frame counts as unchanged.
+        non_blocking (bool):
+            When True, drop the call and return None immediately if OCR is busy so
+            background ticks never queue behind user speech requests.
 
     Processing:
-        1. Decode and resize screenshot while preserving readable ribbon text.
-        2. Crop top 32% ribbon band where PowerPoint's title bar, tab bar, and toolbar sit.
-        3. Execute real local CPU OCR (`rapidocr-onnxruntime`) returning text + boxes.
-        4. Determine active application and active ribbon tab strictly from toolbar
-           controls below the tab header row.
-        5. Return a transparent `ObservedState` including scores, evidence, and latency.
+        1. Decode and resize frame while preserving readable UI text.
+        2. Run Tier-0 32x18 grayscale MAD check BEFORE OCR when `allow_cache=True`.
+        3. Acquire `_OCR_LOCK` (non-blocking if requested) and run CPU-tuned `RapidOCR`
+           with `use_cls=False` (angle classifier disabled for live UI/camera frames).
+        4. Determine active application and active ribbon tab strictly from visible text
+           and pixel evidence, storing the result in `_FRAME_CACHE`.
 
     Output:
-        ObservedState:
-            Structured dynamic screen observation with zero hardcoded states.
+        ObservedState | None:
+            Structured dynamic observation (or None when dropped under `non_blocking=True`).
 
     Edge Cases Considered:
-        - Marks `application_name='UNKNOWN'` and `active_ui_tab='UNCERTAIN'` when
-          insufficient PowerPoint ribbon text is detected.
+        - Cross-platform and modality-agnostic cache gate (desktop, mobile, camera).
+        - Marks `active_ui_tab='APPLICATION_MISMATCH'` on non-PowerPoint frames.
+        - Never queues background ticks behind higher-priority live user questions.
     """
     t0 = time.perf_counter()
-    img = validate_and_prepare_image(image_bytes, max_width=1280)
-    # Run OCR on the full captured window so slide canvas / editor / app text is also captured
-    ribbon_limit_y = max(120, int(img.height * 0.34))
-    arr = np.asarray(img)
+    img = validate_and_prepare_image(image_bytes, max_width=800)
+    thumb = _compute_thumbnail(img)
+    now_mono = time.monotonic()
+
+    if allow_cache:
+        with _CACHE_LOCK:
+            cached = _FRAME_CACHE.get(session_id)
+        if cached is not None:
+            cached_thumb, cached_ts, cached_obs = cached
+            if (now_mono - cached_ts) <= max_cache_age_s:
+                mad = float(np.mean(np.abs(thumb - cached_thumb)))
+                if mad <= diff_threshold:
+                    cache_ms = round((time.perf_counter() - t0) * 1000, 1)
+                    return cached_obs.model_copy(
+                        update={
+                            "ocr_latency_ms": cache_ms,
+                            "observation_method": "CACHE_HIT_FRAME_UNCHANGED",
+                        }
+                    )
+
+    # Focus on upper 42% (title bar + tab bar + ribbon/menus) for fast CPU OCR
+    ribbon_limit_y = max(120, int(img.height * 0.40))
+    crop_h = max(160, int(img.height * 0.48))
+    arr = np.asarray(img.crop((0, 0, img.width, crop_h)))
 
     engine = _get_ocr_engine()
-    raw_results, _elapse = engine(arr)
+    acquired = _OCR_LOCK.acquire(blocking=not non_blocking)
+    if not acquired:
+        return None
+    try:
+        raw_results, _elapse = engine(arr, use_cls=False)
+    finally:
+        _OCR_LOCK.release()
     ocr_ms = round((time.perf_counter() - t0) * 1000, 1)
 
     ribbon_items: list[tuple[str, float, float]] = []
     visible_text: list[str] = []
+    ocr_boxes: list[dict[str, object]] = []
+    fw = float(max(1, img.width))
+    fh = float(max(1, img.height))
     if raw_results:
         for entry in raw_results:
             box, text_val, score_val = entry[0], str(entry[1]).strip(), float(entry[2])
             if not text_val:
                 continue
-            y_center = sum(pt[1] for pt in box) / float(len(box))
+            xs = [float(pt[0]) for pt in box]
+            ys = [float(pt[1]) for pt in box]
+            y_center = sum(ys) / float(len(ys))
             visible_text.append(text_val)
+            ocr_boxes.append(
+                {
+                    "text": text_val,
+                    "nx1": round(max(0.0, min(1.0, min(xs) / fw)), 4),
+                    "ny1": round(max(0.0, min(1.0, min(ys) / fh)), 4),
+                    "nx2": round(max(0.0, min(1.0, max(xs) / fw)), 4),
+                    "ny2": round(max(0.0, min(1.0, max(ys) / fh)), 4),
+                }
+            )
             if y_center <= ribbon_limit_y:
                 ribbon_items.append((text_val, y_center, score_val))
 
-    joined_all = " ".join(t.lower() for t in visible_text)
-    header_hits = sum(1 for w in _TAB_HEADER_WORDS if w in joined_all)
-    is_ppt = (
-        "powerpoint" in joined_all
-        or "slide" in joined_all
-        or header_hits >= 3
-    )
-    app_name = "Microsoft PowerPoint" if is_ppt else "UNKNOWN"
+    def _detect_underline_tab() -> str | None:
+        """
+        Input:
+            None (reads `raw_results` and `arr` from enclosing scope).
 
-    active_tab, tab_scores, matched_evidence, confidence = identify_active_tab_from_boxes(
-        ribbon_items
+        Processing:
+            1. Locate header tab bounding boxes on the ribbon row.
+            2. Scan RGB pixels right underneath for PowerPoint's warm orange-red
+               active-tab underline bar (`r > 155, g < 120, b < 90, r - g > 55`).
+            3. Return the tab label sitting closest above that underline bar.
+
+        Output:
+            str | None:
+                Detected active tab name (`Home`, `Transitions`, `Animations`, etc.) or None.
+
+        Edge Cases Considered:
+            - Returns None cleanly when no orange-red accent underline exists.
+        """
+        if not raw_results:
+            return None
+        header_boxes = [
+            (str(e[1]).strip(), e[0])
+            for e in raw_results
+            if str(e[1]).strip().lower() in _TAB_HEADER_WORDS
+        ]
+        if not header_boxes:
+            return None
+        y_top = int(max(min(pt[1] for pt in b) for _, b in header_boxes))
+        y_bot = int(
+            min(arr.shape[0] - 1, max(max(pt[1] for pt in b) for _, b in header_boxes) + 18)
+        )
+        band = arr[max(0, y_top) : max(y_top + 1, y_bot), :, :]
+        if band.size == 0:
+            return None
+        r = band[:, :, 0].astype(np.int16)
+        g = band[:, :, 1].astype(np.int16)
+        b = band[:, :, 2].astype(np.int16)
+        mask = (r > 155) & (g < 120) & (b < 90) & ((r - g) > 55)
+        col_hits = mask.sum(axis=0)
+        if int(col_hits.max()) < 2:
+            return None
+        accent_x = float(np.argmax(col_hits))
+        best_tab, best_dist = None, 1e9
+        for name, box in header_boxes:
+            cx = sum(pt[0] for pt in box) / float(len(box))
+            dist = abs(cx - accent_x)
+            if dist < best_dist and dist < 65.0:
+                best_dist = dist
+                best_tab = name.title()
+        return best_tab
+
+    frame_hash = hashlib.sha256(image_bytes).hexdigest()[:12]
+    joined_all = " ".join(t.lower() for t in visible_text)
+    ribbon_lower = " ".join(t.lower() for t, _y, _c in ribbon_items)
+    header_hits_on_ribbon = sum(1 for w in _TAB_HEADER_WORDS if w in ribbon_lower)
+    # Strict PowerPoint detection: must look like an actual PowerPoint window, NOT code/docs
+    is_ide_or_code = any(
+        tok in joined_all
+        for tok in (
+            "def ",
+            "import ",
+            "powershell",
+            "terminal",
+            "explorer",
+            "antigravity ide",
+            "visual studio code",
+            "vs code",
+        )
     )
-    if not is_ppt and tab_scores.get(active_tab, 0) < 2:
-        active_tab = "UNCERTAIN"
-        confidence = 0.15
+    is_ppt = (not is_ide_or_code) and (
+        header_hits_on_ribbon >= 4
+        or ("powerpoint" in ribbon_lower and header_hits_on_ribbon >= 3)
+    )
+    if is_ppt:
+        app_name = "Microsoft PowerPoint"
+        underline_tab = _detect_underline_tab()
+        active_tab, tab_scores, matched_evidence, confidence = identify_active_tab_from_boxes(
+            ribbon_items
+        )
+        # Pixel underline bar is authoritative when OCR toolbar keywords are sparse or tied
+        if active_tab == "UNCERTAIN" and underline_tab is not None:
+            active_tab = underline_tab
+            matched_evidence = [f"accent_underline:{underline_tab}"]
+            confidence = 0.88
+    else:
+        if is_ide_or_code:
+            app_name = "IDE / Code Editor"
+        elif "whatsapp" in joined_all or "chats" in joined_all and "message yourself" in joined_all:
+            app_name = "WhatsApp"
+        elif "notepad" in joined_all:
+            app_name = "Notepad"
+        elif "excel" in joined_all:
+            app_name = "Microsoft Excel"
+        elif "chrome" in joined_all or "google" in joined_all:
+            app_name = "Browser"
+        else:
+            app_name = "UNRELATED_APPLICATION"
+        active_tab = "APPLICATION_MISMATCH"
+        tab_scores = {tab: 0 for tab in _TAB_SIGNATURES}
+        matched_evidence = []
+        confidence = 0.0
 
     ui_elements: list[str] = []
     for txt in visible_text:
@@ -303,12 +516,13 @@ def extract_screen_observations(
     if not is_ppt:
         limitations.append("Microsoft PowerPoint window not clearly confirmed in upper ribbon.")
 
-    state_summary = (
-        f"{app_name} — {active_tab} tab active"
-        if active_tab != "UNCERTAIN"
-        else f"{app_name} — active tab uncertain"
-    )
-    return ObservedState(
+    if active_tab == "APPLICATION_MISMATCH":
+        state_summary = f"{app_name} — unrelated screen (not PowerPoint)"
+    elif active_tab != "UNCERTAIN":
+        state_summary = f"{app_name} — {active_tab} tab active"
+    else:
+        state_summary = f"{app_name} — active tab uncertain"
+    obs = ObservedState(
         observation_id=f"obs_{uuid.uuid4().hex[:10]}",
         session_id=session_id,
         application_name=app_name,
@@ -316,15 +530,22 @@ def extract_screen_observations(
         visible_text=visible_text[:60],
         visible_ui_elements=ui_elements,
         observed_action_candidates=(
-            [f"Currently viewing {active_tab} tab"] if active_tab != "UNCERTAIN" else []
+            [f"Currently viewing {active_tab} tab"]
+            if active_tab not in ("UNCERTAIN", "APPLICATION_MISMATCH")
+            else []
         ),
         current_application_state=state_summary,
-        supporting_evidence=[f"toolbar:{e}" for e in matched_evidence[:8]],
+        supporting_evidence=[f"frame:{frame_hash}", f"dim:{img.width}x{img.height}"]
+        + [f"toolbar:{e}" for e in matched_evidence[:8]],
         observation_method="LOCAL_OCR_RAPIDOCR",
         provider_name="RapidOCR (ONNX CPU)",
         model_identifier="rapidocr-onnxruntime",
         confidence=confidence,
         ocr_latency_ms=ocr_ms,
         tab_scores=tab_scores,
+        ocr_boxes=ocr_boxes[:60],
         limitations=limitations,
     )
+    with _CACHE_LOCK:
+        _FRAME_CACHE[session_id] = (thumb, time.monotonic(), obs)
+    return obs
