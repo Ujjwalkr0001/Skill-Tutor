@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: hunarverse-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: AI_PROVIDER
+        value: sarvam
+      - key: MOCK_MODE
+        value: "false"
+      - key: VECTOR_STORE_PROVIDER
+        value: pgvector
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: POSTGRES_DSN
+        sync: false
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: NEO4J_URI
+        sync: false
+      - key: NEO4J_USERNAME
+        sync: false
+      - key: NEO4J_PASSWORD
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: YOUTUBE_API_KEY
+        sync: false

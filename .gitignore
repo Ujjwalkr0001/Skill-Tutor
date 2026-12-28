@@ -36,4 +36,5 @@ data/
 # Node / Electron
 node_modules/
 desktop-companion/node_modules/
-.env.example
+electron.log
+reports/flow/
