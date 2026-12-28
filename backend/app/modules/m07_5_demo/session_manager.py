@@ -4,20 +4,19 @@ from __future__ import annotations
 
 import uuid
 
-from backend.app.modules.m07_5_demo.lesson_fixture import load_demo_lesson
 from backend.app.modules.m07_5_demo.schemas import DemoLesson, DemoSessionState, DemoStep
 
 
 class DemoSessionManager:
     """Manages active Checkpoint 2 tutoring sessions in memory (no screen persistence)."""
 
-    def __init__(self) -> None:
+    def __init__(self, lesson: DemoLesson | None = None) -> None:
         """
         Input:
             None.
 
         Processing:
-            1. Load the explicitly labeled PowerPoint demo lesson fixture.
+            1. Store an explicitly supplied lesson, when used by a test or legacy demo.
             2. Initialize session dictionary.
 
         Output:
@@ -26,7 +25,7 @@ class DemoSessionManager:
         Edge Cases Considered:
             - Keeps screenshots out of persistent disk/database storage.
         """
-        self._lesson: DemoLesson = load_demo_lesson()
+        self._lesson = lesson
         self._sessions: dict[str, DemoSessionState] = {}
 
     def get_lesson(self) -> DemoLesson:
@@ -44,6 +43,8 @@ class DemoSessionManager:
         Edge Cases Considered:
             - Explicitly labeled as `DEMO_FIXTURE`.
         """
+        if self._lesson is None:
+            raise RuntimeError("No lesson is bound to this session manager.")
         return self._lesson
 
     def start_session(self, language: str = "hi-IN") -> DemoSessionState:
@@ -107,8 +108,9 @@ class DemoSessionManager:
         Edge Cases Considered:
             - Returns the final step safely after all steps are completed.
         """
-        idx = max(0, min(session.current_step_index, len(self._lesson.steps) - 1))
-        return self._lesson.steps[idx]
+        lesson = self.get_lesson()
+        idx = max(0, min(session.current_step_index, len(lesson.steps) - 1))
+        return lesson.steps[idx]
 
     def advance_step(self, session: DemoSessionState) -> DemoStep:
         """

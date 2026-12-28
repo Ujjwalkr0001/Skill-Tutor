@@ -43,10 +43,10 @@ def test_lesson_fixture_and_session_progression() -> None:
     Edge Cases Considered:
         - Ensures `completed_step_ids` does not duplicate steps.
     """
-    mgr = DemoSessionManager()
     lesson = load_demo_lesson()
     assert "DEMO_FIXTURE" in lesson.source_label
     assert len(lesson.steps) == 3
+    mgr = DemoSessionManager(lesson)
 
     sess = mgr.start_session("hi-IN")
     assert mgr.get_current_step(sess).step_id == "open_animations_tab"

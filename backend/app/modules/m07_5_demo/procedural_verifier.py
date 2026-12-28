@@ -150,9 +150,9 @@ def _deterministic_feedback(
             )
         return step.hindi_instruction if is_hi else step.instruction
     return (
-        "अभी स्क्रीन साफ नहीं दिख रही है। कृपया PowerPoint विंडो सामने रखिए।"
+        "अभी स्क्रीन साफ नहीं दिख रही है। कृपया वर्तमान कार्य-क्षेत्र सामने रखिए।"
         if is_hi
-        else "The active tab is unclear right now. Please bring PowerPoint to the front."
+        else "The current screen is unclear. Please bring the active workspace into view."
     )
 
 
@@ -192,8 +192,7 @@ async def generate_tutor_feedback(
         - Keeps feedback concise (1 short sentence) for snappy Bulbul TTS synthesis.
     """
     lang_label = (
-        "natural simple Hindi (Devanagari) keeping English UI labels "
-        "like Animations, Transitions, Fade"
+        "natural simple Hindi (Devanagari); preserve visible UI labels exactly"
     )
     if not language.lower().startswith("hi"):
         lang_label = "simple clear English"

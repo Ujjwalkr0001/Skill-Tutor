@@ -180,7 +180,7 @@ class DemoSpeakRequest(BaseModel):
     session_id: str = "default"
     text: str = Field(..., min_length=1, max_length=1500)
     language: str = "hi-IN"
-    speaker: str = "priya"
+    speaker: str | None = None
 
 
 class DemoSpeakResponse(BaseModel):

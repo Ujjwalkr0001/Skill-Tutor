@@ -1,20 +1,25 @@
-"""FastAPI router serving the Module 7.5 live PowerPoint AI Tutor MVP."""
+"""FastAPI router serving the live desktop tutor."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
 import hashlib
+import json
 import time
+import unicodedata
+import uuid
 from pathlib import Path
+from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from backend.app.core.config import AppSettings
 from backend.app.core.dependencies import get_app_settings
 from backend.app.core.exceptions import ConfigurationError, ProviderError
 from backend.app.modules.m07_5_demo.activity_tracker import ActivityTracker
+from backend.app.modules.m07_5_demo import flight_recorder as flight
 from backend.app.modules.m07_5_demo.procedural_verifier import (
     compare_procedural_states,
     generate_tutor_feedback,
@@ -44,12 +49,436 @@ from backend.app.modules.m07_5_demo.session_manager import DemoSessionManager
 router = APIRouter(tags=["Module 7.5 - Checkpoint 2 Live Tutor MVP"])
 
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
+# The live desktop flow is owned by checkpoint 3's persisted TeachingSession.
+# This manager is retained only for explicitly injected legacy/test lessons.
 _SESSION_MANAGER = DemoSessionManager()
 _ACTIVITY_TRACKER = ActivityTracker()
 # Speech-start prefetch cache: {session_id: (mono_ts, frame_hash, snapshot, id_map, id_text)}
 _PREFETCH_CACHE: dict[str, tuple[float, str, str, dict[str, dict[str, object]], str]] = {}
 _PREFETCH_LUMA: dict[str, list[float]] = {}
 _PREFETCH_TASKS: dict[str, asyncio.Task[tuple[str, list[dict[str, object]], float, float]]] = {}
+_PLAYBACK_ACKS: dict[str, dict[str, object]] = {}
+_STT_WS_SESSIONS: set[str] = set()
+
+
+def _write_latency_event(session_id: str, turn_id: str, event: str, **fields: object) -> None:
+    """Append one sanitized client-side latency milestone to the turn trace."""
+    flight.record(session_id, turn_id, event, source="router.py:_write_latency_event", speech_end_wall_ms=fields.get("speech_end_wall_ms"), **{k: v for k, v in fields.items() if k != "speech_end_wall_ms"})
+    if not turn_id:
+        return
+    try:
+        trace_dir = Path("data/latency_traces")
+        trace_dir.mkdir(parents=True, exist_ok=True)
+        row = {
+            "record_type": "event",
+            "ts": round(time.time(), 3),
+            "session_id": session_id,
+            "turn_id": turn_id,
+            "event": event,
+            **fields,
+        }
+        with (trace_dir / f"{session_id}.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except Exception as exc:
+        print(f"[LATENCY TRACE ERROR] {exc}", flush=True)
+
+
+def _write_diag_frame(session_id: str, turn_id: str, stage: str, image_bytes: bytes) -> None:
+    """Persist a per-turn frame only when diagnostic tracing is explicitly enabled."""
+    if not turn_id or not image_bytes:
+        return
+    import os
+
+    if os.getenv("TUTOR_DIAG_TRACE", "false").lower() != "true":
+        return
+    try:
+        safe_session = hashlib.sha256(session_id.encode("utf-8")).hexdigest()[:16]
+        safe_turn = hashlib.sha256(turn_id.encode("utf-8")).hexdigest()[:16]
+        frame_dir = Path("data/annotation_traces") / safe_session
+        frame_dir.mkdir(parents=True, exist_ok=True)
+        (frame_dir / f"{safe_turn}_{stage}.jpg").write_bytes(image_bytes)
+    except Exception as exc:
+        print(f"[ANNOTATION TRACE FRAME ERROR] {type(exc).__name__}", flush=True)
+
+
+@router.websocket("/ws/demo/stt/{session_id}")
+async def realtime_stt_proxy(websocket: WebSocket, session_id: str) -> None:
+    """Proxy one browser session to Saaras v4 Realtime with REST fallback in the caller."""
+    await websocket.accept()
+    _STT_WS_SESSIONS.add(session_id)
+    try:
+        from backend.app.core.config import get_settings
+
+        settings = get_settings()
+        if settings.sarvam_api_key is None:
+            await websocket.send_json({"event": "error", "is_fatal": True, "message": "stt_not_configured"})
+            return
+        import websockets
+
+        upstream_url = (
+            "wss://api.sarvam.ai/speech-to-text-realtime/ws?language_code=auto&model=saaras:v4"
+            "&stream_type=fast&mode=codemix&endpointing=manual&encoding=linear16&sample_rate=16000"
+        )
+        async with websockets.connect(
+            upstream_url,
+            additional_headers={"api-subscription-key": settings.sarvam_api_key.get_secret_value()},
+            ping_interval=20.0,
+            ping_timeout=10.0,
+            open_timeout=5.0,
+        ) as upstream:
+            async def relay_upstream() -> None:
+                async for message in upstream:
+                    await websocket.send_text(message if isinstance(message, str) else message.decode())
+
+            relay = asyncio.create_task(relay_upstream())
+            try:
+                while True:
+                    message = await websocket.receive()
+                    if message.get("bytes") is not None:
+                        await upstream.send(message["bytes"])
+                    elif message.get("text") is not None:
+                        event = json.loads(message["text"])
+                        if event.get("event") in {"speech_start", "speech_end", "flush", "end", "ping"}:
+                            await upstream.send(json.dumps(event))
+            finally:
+                relay.cancel()
+                await asyncio.gather(relay, return_exceptions=True)
+    except (WebSocketDisconnect, asyncio.CancelledError):
+        pass
+    except Exception as exc:
+        with contextlib.suppress(Exception):
+            await websocket.send_json({"event": "error", "is_fatal": False, "message": type(exc).__name__})
+    finally:
+        _STT_WS_SESSIONS.discard(session_id)
+
+
+def _has_complete_prefetch(
+    session_id: str,
+    latest_bytes: bytes,
+    max_age_s: float = 15.0,
+    max_luma_diff: float = 0.015,
+) -> tuple[bool, str, float, float]:
+    """
+    Input:
+        session_id (str): Active session identifier.
+        latest_bytes (bytes): Most recent screen frame bytes for luma comparison.
+        max_age_s (float): Maximum allowed cache age in seconds.
+        max_luma_diff (float): Maximum allowed 64x36 mean absolute luma drift.
+
+    Processing:
+        1. Reject missing cache entries and OCR-only entries lacking a Gemma snapshot.
+        2. Require stored `_PREFETCH_LUMA` vector when comparing against `latest_bytes`.
+        3. Validate cache age and luma similarity.
+
+    Output:
+        tuple[bool, str, float, float]: `(ok, reason, cache_age_s, luma_diff)`.
+
+    Edge Cases Considered:
+        - Explicitly rejects `warm-ocr`-only entries (`snapshot == ""`) so they never
+          masquerade as fresh Gemma perception hits.
+    """
+    cached = _PREFETCH_CACHE.get(session_id)
+    if cached is None:
+        return False, "cache_missing", 999.0, 1.0
+    pf_ts, _pf_hash, pf_snapshot, _id_map, _id_text = cached
+    age_s = max(0.0, time.monotonic() - pf_ts)
+    if not str(pf_snapshot or "").strip():
+        return False, "ocr_only_cache_entry", age_s, 1.0
+    pf_luma = _PREFETCH_LUMA.get(session_id)
+    if not pf_luma:
+        return False, "missing_prefetch_luma", age_s, 1.0
+    if not latest_bytes:
+        return False, "missing_current_frame", age_s, 1.0
+    if age_s > max_age_s:
+        return False, "prefetch_expired", age_s, 1.0
+    diff = _luma_mad(pf_luma, _bytes_to_luma_64x36(latest_bytes))
+    if diff >= max_luma_diff:
+        return False, "screen_changed", age_s, diff
+    return True, "ok", age_s, diff
+
+
+# Only client-correlated streams wait for real playback. Legacy SSE clients may omit acks.
+_PENDING_SNAPSHOTS: dict[str, dict[str, Any]] = {}
+_SNAPSHOT_WRITERS: set[str] = set()
+_STREAM_DELIVERY: dict[tuple[str, int], dict[str, Any]] = {}
+
+
+def _register_delivery(session_id: str, seq: int, delivery: dict[str, Any]) -> None:
+    """
+    Input:
+        Session, turn sequence and phrase delivery state.
+    Processing:
+        Retain one bounded-lived record until playback ends, is superseded or times out.
+    Output:
+        None.
+    Edge Cases Considered:
+        An abandoned renderer cannot retain outstanding turn state indefinitely.
+    """
+    for key, pending in list(_STREAM_DELIVERY.items()):
+        if key[0] == session_id and key[1] < seq:
+            pending["interrupted"] = True
+            _finish_stream_delivery(*key)
+
+    def expire() -> None:
+        """
+        Input:
+            Original session, sequence and delivery object.
+        Processing:
+            Finalize only the delivery still owned by this timer.
+        Output:
+            None.
+        Edge Cases Considered:
+            Ignores replacement turns and completed playback.
+        """
+        if _STREAM_DELIVERY.get((session_id, seq)) is delivery:
+            delivery["interrupted"] = True
+            _finish_stream_delivery(session_id, seq)
+
+    delivery["expiry"] = asyncio.get_running_loop().call_later(180, expire)
+    _STREAM_DELIVERY[(session_id, seq)] = delivery
+
+
+def _finish_stream_delivery(session_id: str, turn_seq: int) -> dict[str, Any] | None:
+    """
+    Input:
+        Session and server turn sequence of a streamed reply.
+    Processing:
+        Reconcile generation completion with out-of-order phrase playback acknowledgements.
+    Output:
+        Commit one delivered decision or retain the played prefix on interruption.
+    Edge Cases Considered:
+        Ignore late duplicates and wait for all expected phrases before advancing.
+    """
+    from backend.app.modules.m12_checkpoint3.lesson_runtime import SESSION_MANAGER
+    from backend.app.modules.m12_checkpoint3.session_memory import MemoryDeliveryStatus
+
+    key = (session_id, turn_seq)
+    delivery = _STREAM_DELIVERY.get(key)
+    if delivery is None:
+        return
+    if delivery["interrupted"]:
+        del _STREAM_DELIVERY[key]
+        if timer := delivery.get("expiry"):
+            timer.cancel()
+        heard = " ".join(
+            text for seq, text in delivery["phrases"].items() if seq in delivery["played"]
+        )
+        if heard:
+            SESSION_MANAGER.record_conversation_turn(
+                session_id,
+                "",
+                heard,
+                turn_seq=turn_seq,
+                event_id=f"{session_id}:partial:{turn_seq}",
+                delivery_status=MemoryDeliveryStatus.INTERRUPTED,
+                answers_pending=False,
+            )
+        return
+    if delivery["decision"] is None or set(delivery["phrases"]) != delivery["played"]:
+        return
+    del _STREAM_DELIVERY[key]
+    if timer := delivery.get("expiry"):
+        timer.cancel()
+    sess, advanced = SESSION_MANAGER.apply_pedagogical_decision(
+        session_id, delivery["decision"], delivery["learner"], delivery["observation"],
+        turn_seq, screen_evidence_current=bool(delivery.get("screen_current")),
+    )
+    if sess is not None:
+        SESSION_MANAGER.mark_delivery_status(
+            session_id,
+            MemoryDeliveryStatus.PLAYBACK_COMPLETED,
+            event_id=f"{session_id}:t{turn_seq}:T",
+        )
+        _queue_session_snapshot(sess)
+        from backend.app.modules.m12_checkpoint3.router import _session_snapshot
+
+        return {"advanced": advanced, "session": _session_snapshot(session_id)}
+    return None
+
+
+def _queue_session_snapshot(sess: Any) -> None:
+    """
+    Input:
+        Current authoritative teaching session.
+    Processing:
+        Schedule a JSON snapshot using the existing shared Neon connection pool.
+    Output:
+        No blocking I/O on the audio path.
+    Edge Cases Considered:
+        Skip disabled or unavailable storage and report transient write failures.
+    """
+    from backend.app.core.config import get_settings
+    from backend.app.modules.m12_checkpoint3 import live_retrieval
+    from backend.app.modules.m12_checkpoint3.session_memory import (
+        NeonSessionStore,
+        is_durable_memory_enabled,
+    )
+
+    if not is_durable_memory_enabled():
+        return
+    store = live_retrieval.session_store(get_settings())
+    if store is None:
+        return
+    sid = sess.session_id
+    _PENDING_SNAPSHOTS[sid] = sess.model_dump(mode="json")
+    if sid in _SNAPSHOT_WRITERS:
+        return
+    _SNAPSHOT_WRITERS.add(sid)
+
+    async def persist() -> None:
+        """
+        Input:
+            Captured session snapshot.
+        Processing:
+            Write using optimistic state-version checks.
+        Output:
+            None.
+        Edge Cases Considered:
+            Report database errors outside the audio response.
+        """
+        try:
+            writer = NeonSessionStore(store)
+            while sid in _PENDING_SNAPSHOTS:
+                await writer.save_session(_PENDING_SNAPSHOTS.pop(sid))
+        except Exception as exc:
+            print(f"[M27 PERSIST WARN] {exc}", flush=True)
+        finally:
+            _SNAPSHOT_WRITERS.discard(sid)
+
+    asyncio.create_task(persist())
+
+
+@router.post("/api/v1/demo/playback-ack")
+async def record_playback_ack(
+    session_id: str = Form("desktop_live_call"),
+    turn_id: str = Form(""),
+    seq: int = Form(0),
+    status: str = Form("playback_started"),
+) -> dict[str, object]:
+    """
+    Input:
+        session_id (str): Active session identifier.
+        turn_id (str): Client turn / generation correlation ID.
+        seq (int): Phrase sequence number acknowledged by Electron.
+        status (str): One of `playback_started`, `playback_completed`, `interrupted`.
+
+    Processing:
+        1. Persist lightweight latest delivery status per session without DB writes.
+
+    Output:
+        dict[str, object]: Confirmation echoing stored acknowledgement status.
+
+    Edge Cases Considered:
+        - Normalizes unknown statuses to `unknown` rather than rejecting telemetry.
+    """
+    allowed = {"playback_started", "playback_completed", "interrupted"}
+    norm_status = status if status in allowed else "unknown"
+    _PLAYBACK_ACKS[session_id] = {
+        "turn_id": turn_id,
+        "seq": seq,
+        "status": norm_status,
+        "updated_at": round(time.time(), 3),
+    }
+    result = {}
+    if turn_id.isdecimal():
+        turn_seq = int(turn_id)
+        delivery = _STREAM_DELIVERY.get((session_id, turn_seq))
+        if delivery is not None and seq in delivery["phrases"]:
+            if norm_status == "playback_completed":
+                delivery["played"].add(seq)
+            elif norm_status == "interrupted":
+                delivery["interrupted"] = True
+            result = _finish_stream_delivery(session_id, turn_seq) or {}
+    return {**result, "ok": True, "session_id": session_id, "seq": seq, "status": norm_status}
+
+
+@router.post("/api/v1/demo/latency-event")
+async def record_latency_event(
+    session_id: str = Form("desktop_live_call"),
+    turn_id: str = Form(""),
+    event: str = Form(...),
+    client_perf_ms: float | None = Form(None),
+    speech_end_wall_ms: float | None = Form(None),
+    stage: str | None = Form(None),
+    duration_ms: float | None = Form(None),
+    bytes: int | None = Form(None),
+) -> dict[str, object]:
+    """Persist a client milestone so one turn can be joined end-to-end."""
+    allowed = {
+        "speech_end",
+        "final_transcript",
+        "llm_first_token",
+        "first_sentence",
+        "tts_first_audio",
+        "playback_start",
+        "endpointing",
+        "screen_capture",
+        "retrieval",
+        "ocr",
+        "vision",
+        "prism",
+        "tts_connect",
+    }
+    if event not in allowed:
+        return {"ok": False, "reason": "unknown_event"}
+    _write_latency_event(
+        session_id,
+        turn_id,
+        event,
+        client_perf_ms=client_perf_ms,
+        speech_end_wall_ms=speech_end_wall_ms,
+        stage=stage,
+        duration_ms=duration_ms,
+        bytes=bytes,
+    )
+    return {"ok": True, "turn_id": turn_id, "event": event}
+
+
+@router.post("/api/v1/demo/flow-event")
+async def record_overlay_flow_event(
+    session_id: str = Form(...), turn_id: str = Form(""),
+    event: str = Form(...), details: str = Form("{}"),
+    source: str = Form("overlay.js:unknown"),
+    client_wall_ms: float | None = Form(None),
+    speech_end_wall_ms: float | None = Form(None),
+) -> dict[str, object]:
+    """Merge desktop events into the same opt-in per-turn recorder."""
+    if flight.enabled():
+        try:
+            payload = json.loads(details)
+        except ValueError as exc:
+            payload = {"parse_error": str(exc)}
+        flight.record(session_id, turn_id or f"session-events-{session_id}", event, source=source,
+                      at_ms=client_wall_ms, speech_end_wall_ms=speech_end_wall_ms,
+                      details=payload)
+    return {"ok": True}
+
+
+@router.get("/api/v1/demo/flow-enabled")
+async def flow_recorder_enabled() -> dict[str, bool]:
+    return {"enabled": flight.enabled()}
+
+
+@router.post("/api/v1/demo/speculative")
+async def speculative_tutor_start(
+    session_id: str = Form(...),
+    transcript: str = Form(...),
+    settings: AppSettings = Depends(get_app_settings),
+) -> dict[str, object]:
+    """Warm a candidate 105B response; callers must discard it if final STT differs."""
+    if not transcript.strip():
+        return {"ok": False, "reason": "empty_transcript"}
+    try:
+        answer, latency_ms = await generate_sarvam_reasoning_response(
+            settings,
+            "You are a concise tutor. Do not advance a lesson step or claim verification.",
+            transcript.strip(),
+            max_tokens=120,
+            timeout_seconds=8.0,
+        )
+        return {"ok": True, "session_id": session_id, "transcript": transcript.strip(), "answer": answer, "llm_ms": latency_ms}
+    except Exception as exc:
+        return {"ok": False, "reason": type(exc).__name__}
 
 
 def _bytes_to_luma_64x36(image_bytes: bytes) -> list[float]:
@@ -74,8 +503,10 @@ def _bytes_to_luma_64x36(image_bytes: bytes) -> list[float]:
     from PIL import Image
 
     try:
-        im = Image.open(io.BytesIO(image_bytes)).convert("L").resize(
-            (64, 36), Image.Resampling.BILINEAR
+        im = (
+            Image.open(io.BytesIO(image_bytes))
+            .convert("L")
+            .resize((64, 36), Image.Resampling.BILINEAR)
         )
         return [p / 255.0 for p in im.getdata()]
     except Exception:
@@ -127,7 +558,7 @@ async def _synthesize_unified_tts(
 
     Edge Cases Considered:
         - Ensures all endpoints (`ask-live`, `check-action`, `/speak`, `observe`, `ask`)
-          share the exact same voice persona instead of mixing `shubh_enhi_ads` and `priya`.
+          share the exact same configured voice persona.
     """
     from backend.app.modules.m07_8_live_conversation.sarvam_streaming import (
         SARVAM_TTS_STREAM_MODEL,
@@ -135,30 +566,46 @@ async def _synthesize_unified_tts(
         synthesize_bulbul_v4_ws,
     )
 
-    try:
-        b64, ttfa_ms, tot_ms, mime = await synthesize_bulbul_v4_ws(
-            settings=settings,
-            text=text,
-            language_code=language_code,
-            speaker=SARVAM_TTS_V4_DEFAULT_SPEAKER,
-            timeout_seconds=timeout_seconds,
-        )
-        print(
-            f"[TTS] model={SARVAM_TTS_STREAM_MODEL} speaker={SARVAM_TTS_V4_DEFAULT_SPEAKER} "
-            f"lang={language_code} ttfa={ttfa_ms}ms total={tot_ms}ms",
-            flush=True,
-        )
-        return b64, ttfa_ms, tot_ms, mime, SARVAM_TTS_STREAM_MODEL, SARVAM_TTS_V4_DEFAULT_SPEAKER
-    except Exception as ws_exc:
-        print(
-            f"[TTS FALLBACK] model={BULBUL_MODEL} speaker=priya "
-            f"lang={language_code} reason={ws_exc}",
-            flush=True,
-        )
-        b64, tot_ms, _ = await synthesize_sarvam_speech(
-            settings=settings, text=text, language_code=language_code, speaker="priya"
-        )
-        return b64, tot_ms, tot_ms, "audio/wav", BULBUL_MODEL, "priya"
+    last_ws_exc: Exception | None = None
+    for attempt in range(2):
+        try:
+            b64, ttfa_ms, tot_ms, mime = await synthesize_bulbul_v4_ws(
+                settings=settings,
+                text=text,
+                language_code=language_code,
+                speaker=SARVAM_TTS_V4_DEFAULT_SPEAKER,
+                timeout_seconds=timeout_seconds,
+            )
+            print(
+                f"[TTS] model={SARVAM_TTS_STREAM_MODEL} speaker={SARVAM_TTS_V4_DEFAULT_SPEAKER} "
+                f"lang={language_code} ttfa={ttfa_ms}ms total={tot_ms}ms",
+                flush=True,
+            )
+            return (
+                b64,
+                ttfa_ms,
+                tot_ms,
+                mime,
+                SARVAM_TTS_STREAM_MODEL,
+                SARVAM_TTS_V4_DEFAULT_SPEAKER,
+            )
+        except Exception as ws_exc:
+            last_ws_exc = ws_exc
+            if attempt == 0:
+                print(
+                    f"[TTS RETRY] model={SARVAM_TTS_STREAM_MODEL} "
+                    f"lang={language_code} reason={ws_exc}",
+                    flush=True,
+                )
+    print(
+        f"[TTS FALLBACK] model={settings.sarvam_tts_model} speaker={settings.sarvam_tts_speaker} "
+        f"lang={language_code} voice_changed=True reason={last_ws_exc}",
+        flush=True,
+    )
+    b64, tot_ms, _ = await synthesize_sarvam_speech(
+        settings=settings, text=text, language_code=language_code, speaker=settings.sarvam_tts_speaker
+    )
+    return b64, tot_ms, tot_ms, "audio/wav", settings.sarvam_tts_model, settings.sarvam_tts_speaker
 
 
 def _parse_overlay_regions(overlay_rect: str | None) -> list[list[float]]:
@@ -205,6 +652,10 @@ async def check_learner_action(
     language: str = Form("en-IN"),
     screenshot: UploadFile = File(...),
     overlay_rect: str | None = Form(default=None),
+    precomputed_transcript: str | None = Form(default=None),
+    precomputed_det_lang: str | None = Form(default=None),
+    precomputed_det_prob: float | None = Form(default=None),
+    precomputed_stt_ms: float | None = Form(default=None),
     settings: AppSettings = Depends(get_app_settings),
 ) -> dict[str, object]:
     """
@@ -274,8 +725,31 @@ async def check_learner_action(
 
     gemma = SarvamGemmaVisionProvider(settings=settings)
     try:
+        from backend.app.modules.m12_checkpoint3.live_retrieval import (
+            retrieve_live_context as _retrieve_live_ctx,
+        )
+
+        _chk_ctx_line = ""
+        if cp3_sess is not None:
+            _chk_cur = _CP3_SESSIONS.get_current_step(session_id)
+            _chk_bundle = await _retrieve_live_ctx(
+                session_id=session_id,
+                objective_id=_chk_cur.step_id,
+                query_text=f"{_chk_cur.objective} {previous_instruction}",
+                compiled_context=cp3_sess.compiled_lesson_context.relevant_educational_context,
+                source_ku_ids=cp3_sess.compiled_lesson_context.source_knowledge_unit_ids,
+                graph_node_ids=cp3_sess.compiled_lesson_context.source_graph_node_ids,
+                allow_remote=False,
+            )
+            _conds = "; ".join(_chk_cur.observable_completion_conditions[:4]) or "None listed"
+            _chk_ctx_line = (
+                f"Expected outcome: {_chk_cur.expected_post_state}. "
+                f"Observable criteria: {_conds}. "
+                f"Grounding: {_chk_bundle.status}. "
+            )
         prompt = (
-            f"The learner is working on this task: \"{previous_instruction}\". "
+            f'The learner is working on this task: "{previous_instruction}". '
+            f"{_chk_ctx_line}"
             "Judge the updated screen state honestly. Reply in EXACTLY 2 plain lines:\n"
             "VERDICT: <DONE|WRONG|PARTIAL|UNCLEAR>\n"
             f"SAY: <1 short natural sentence in {lang_rule}. "
@@ -286,25 +760,29 @@ async def check_learner_action(
             image_bytes=raw,
             question=prompt,
             language=effective_lang,
+            element_table=id_text,
         )
     finally:
         await gemma.close()
 
     annotations: list[dict[str, object]] = []
-    for lbl in [
+    for target_id in [
         x.strip()
         for x in (target_lbl or "").split(",")
         if x.strip() and x.strip().upper() != "NONE"
     ]:
-        sbox, ssrc = snap_label_to_exact_box(
-            label=lbl, word_boxes=filt, hint_bbox=None, pad_x=0.006, pad_y=0.009
+        entry = id_map.get(target_id.upper())
+        sbox = (
+            [float(entry["nx1"]), float(entry["ny1"]), float(entry["nx2"]), float(entry["ny2"])]
+            if entry is not None else None
         )
+        ssrc = "WINOCR_EXACT" if entry is not None else "NONE"
         if (
             sbox is not None
             and ssrc.startswith("WINOCR")
-            and validate_grounding_box(sbox, ssrc, label=lbl) == "GROUNDED"
+            and validate_grounding_box(sbox, ssrc, label=str(entry.get("text", ""))) == "GROUNDED"
         ):
-            badge = lbl[:24]
+            badge = str(entry.get("text", target_id))[:24]
             annotations.append(
                 {
                     "annotation_type": "HIGHLIGHT",
@@ -439,6 +917,11 @@ async def prefetch_screen_endpoint(
     session_id: str = Form(...),
     screenshot: UploadFile = File(...),
     overlay_rect: str | None = Form(default=None),
+    client_turn_id: str = Form(default=""),
+    precomputed_transcript: str | None = Form(default=None),
+    precomputed_det_lang: str | None = Form(default=None),
+    precomputed_det_prob: float | None = Form(default=None),
+    precomputed_stt_ms: float | None = Form(default=None),
     settings: AppSettings = Depends(get_app_settings),
 ) -> dict[str, object]:
     """
@@ -521,6 +1004,20 @@ async def prefetch_screen_endpoint(
             f"gemma={g_ms}ms winocr={w_ms}ms indexed_ids={len(id_map)}",
             flush=True,
         )
+        _write_latency_event(
+            session_id,
+            client_turn_id,
+            "vision",
+            server_elapsed_ms=g_ms,
+            stage="speech_start_prefetch",
+        )
+        _write_latency_event(
+            session_id,
+            client_turn_id,
+            "ocr",
+            server_elapsed_ms=w_ms,
+            stage="speech_start_prefetch",
+        )
         return {
             "ok": True,
             "frame_hash": frame_hash,
@@ -530,6 +1027,7 @@ async def prefetch_screen_endpoint(
         }
     except Exception as exc:
         print(f"[PREFETCH] session={session_id} ERROR: {exc}", flush=True)
+        flight.record(session_id, client_turn_id, "prefetch_exception", error=exc)
         return {"ok": False, "error": str(exc)}
     finally:
         if _PREFETCH_TASKS.get(session_id) is task:
@@ -553,9 +1051,8 @@ def _is_sarvam_configured(settings: AppSettings) -> bool:
     Edge Cases Considered:
         - Never exposes the secret value.
     """
-    return (
-        settings.sarvam_api_key is not None
-        and bool(settings.sarvam_api_key.get_secret_value().strip())
+    return settings.sarvam_api_key is not None and bool(
+        settings.sarvam_api_key.get_secret_value().strip()
     )
 
 
@@ -642,7 +1139,7 @@ async def get_demo_lesson() -> DemoLesson:
         None.
 
     Processing:
-        1. Return the explicitly labeled PowerPoint object-animation demo lesson.
+        1. Return the explicitly labeled legacy demonstration lesson.
 
     Output:
         DemoLesson:
@@ -764,7 +1261,7 @@ async def observe_screen(
                 settings=settings,
                 text=feedback.spoken_feedback,
                 language_code=language,
-                speaker="priya",
+                speaker=settings.sarvam_tts_speaker,
             )
             _ACTIVITY_TRACKER.record(
                 session_id=session_id,
@@ -793,8 +1290,6 @@ async def observe_screen(
     session.last_observed_state = observed
     session.last_verification = verification
     session.last_feedback = feedback
-    if audio_b64:
-        session.last_audio_base64 = audio_b64
 
     next_step = current_step
     if feedback.advance_step:
@@ -836,9 +1331,31 @@ async def speak_text(
     Edge Cases Considered:
         - Records FAILED status cleanly when API fails.
     """
+    from backend.app.modules.m07_8_live_conversation.incremental_tutor_stream import (
+        contains_json_fragment,
+        decode_structured_speech,
+        looks_like_structured_reply,
+    )
+
+    tts_text = request.text
+    if contains_json_fragment(tts_text) and not looks_like_structured_reply(tts_text):
+        raise HTTPException(status_code=422, detail="speech_parse_failed")
+    if looks_like_structured_reply(tts_text):
+        structured = decode_structured_speech(tts_text)
+        if structured is None or not str(structured.get("speech") or "").strip():
+            print("[SPEECH JSON PARSE FAILURE] source=demo_speak", flush=True)
+            raise HTTPException(status_code=422, detail="speech_parse_failed")
+        tts_text = str(structured["speech"]).strip()
+    if contains_json_fragment(tts_text):
+        raise HTTPException(status_code=422, detail="speech_parse_failed")
+    print(
+        f"[SPEECH TRACE] raw_llm=not_applicable learner_speech={tts_text[:300]!r} "
+        f"tts_input={tts_text[:300]!r} source=demo_speak",
+        flush=True,
+    )
     audio_b64, _ttfa, latency_ms, _mime, tts_mdl, tts_spk = await _synthesize_unified_tts(
         settings=settings,
-        text=request.text,
+        text=tts_text,
         language_code=request.language,
     )
     _ACTIVITY_TRACKER.record(
@@ -850,11 +1367,10 @@ async def speak_text(
         status=ActivityStatus.COMPLETED,
         latency_ms=latency_ms,
         language=request.language,
-        output_preview=request.text,
+        output_preview=tts_text,
     )
     print(
-        f"[SPEAK] model={tts_mdl} speaker={tts_spk} mime={_mime} "
-        f"b64_len={len(audio_b64 or '')}",
+        f"[SPEAK] model={tts_mdl} speaker={tts_spk} mime={_mime} b64_len={len(audio_b64 or '')}",
         flush=True,
     )
     return DemoSpeakResponse(
@@ -948,7 +1464,7 @@ async def ask_tutor(
             Injected application settings.
 
     Processing:
-        1. Ground the prompt in the session's active PowerPoint step and last observation.
+        1. Ground the prompt in the session's active step and last observation.
         2. Call live Sarvam LLM (`sarvam-105b-conversations`) for a crisp 1–2 sentence answer.
         3. Optionally synthesize spoken Hindi/English reply via live Sarvam Bulbul v3 TTS.
 
@@ -959,44 +1475,53 @@ async def ask_tutor(
     Edge Cases Considered:
         - Keeps learner grounded in the current practical step.
     """
-    session = _SESSION_MANAGER.get_or_create_session(request.session_id, language=request.language)
-    step = _SESSION_MANAGER.get_current_step(session)
-    obs = session.last_observed_state
-    obs_summary = (
-        obs.current_application_state if obs is not None else "No screen captured yet."
+    from backend.app.modules.m12_checkpoint3.lesson_runtime import SESSION_MANAGER as _CP3_SESSIONS
+    flight_turn_id = uuid.uuid4().hex if flight.enabled() else ""
+    flight.record(request.session_id, flight_turn_id, "trigger", trigger="typed", endpoint="/api/v1/demo/ask", question=request.question)
+
+    cp3_sess = _CP3_SESSIONS.get_session(request.session_id)
+    if cp3_sess is None:
+        return DemoAskResponse(
+            question=request.question,
+            answer="Please provide a learning goal before we begin.",
+            reasoning_model="session-guard",
+            reasoning_latency_ms=0.0,
+            activities=_ACTIVITY_TRACKER.list_recent(request.session_id),
+        )
+    step = _CP3_SESSIONS.get_current_step(request.session_id)
+    observed = cp3_sess.current_observed_state or {}
+    obs_summary = str(observed.get("screen_summary") or "No current screen evidence.")
+    visible_ctx = ", ".join(str(v) for v in observed.get("ocr_labels", [])[:100]) or "EMPTY"
+    from backend.app.modules.m12_checkpoint3.language_config import (
+        build_language_prompt_instruction as _build_lang_inst,
     )
-    detected_app = obs.application_name if obs is not None else "UNKNOWN"
-    active_tab = obs.active_ui_tab if obs is not None else "NONE"
-    visible_ctx = (
-        ", ".join(obs.visible_text[:100]) if obs is not None and obs.visible_text else "EMPTY"
+    from backend.app.modules.m12_checkpoint3.language_config import (
+        resolve_language_config as _resolve_lang_cfg,
     )
-    lang_desc = (
-        "simple natural Hindi (Devanagari) keeping English app/UI names"
-        if request.language.lower().startswith("hi")
-        else "simple clear English"
-    )
+
+    _ask_lang_cfg = _resolve_lang_cfg(request.language)
+    lang_desc = _build_lang_inst(_ask_lang_cfg)
     system_prompt = (
-        f"You are HunarVerse AI, a truthful live assistant. "
-        f"Answer the learner's question STRICTLY based on the REAL detected app and "
-        f"OCR visible text below. NEVER assume PowerPoint, Animations, or Fade unless "
-        f"they actually appear in the observed screen text. If OCR says another app "
-        f"(like IDE, Browser, Notepad, Excel, etc.), say that app honestly. "
-        f"Reply in 1-2 short natural sentences in {lang_desc}."
+        f"You are HunarVerse AI, a truthful live tutor. "
+        f"Answer strictly from the current lesson, expected screen result, and visible "
+        f"screen evidence. If the evidence is insufficient, say so and do not claim "
+        f"that the step is complete. Reply in 1-2 short natural sentences. "
+        f"Language rule: {lang_desc}"
     )
     user_prompt = (
-        f"Detected application: {detected_app}\n"
-        f"Active tab (if PowerPoint): {active_tab}\n"
+        f"Current instruction: {step.instruction}\n"
+        f"Expected screen result: {step.expected_post_state}\n"
         f"Observed screen summary: {obs_summary}\n"
         f"Actual OCR visible text: {visible_ctx}\n"
         f"Learner question: {request.question}"
     )
-    if detected_app == "Microsoft PowerPoint":
-        user_prompt += f"\n(Active PowerPoint lesson step: {step.title})"
+    flight.record(request.session_id, flight_turn_id, "session", lesson_title=cp3_sess.compiled_lesson_context.lesson_title, step_id=step.step_id, language=request.language)
+    flight.record(request.session_id, flight_turn_id, "llm_request", model=settings.sarvam_text_model, system_prompt=system_prompt, user_prompt=user_prompt, streaming=False)
 
     print("\n================ [LIVE DEBUG: /api/v1/demo/ask] ================", flush=True)
     print(f"[1. SESSION ID]     : {request.session_id}", flush=True)
     print(f"[2. STT QUESTION]   : {request.question}", flush=True)
-    print(f"[3. DETECTED APP]   : {detected_app} | tab={active_tab}", flush=True)
+    print(f"[3. CURRENT STEP]   : {step.step_id}", flush=True)
     print(f"[4. OCR RAW TEXT]   : {visible_ctx}", flush=True)
     print(f"[5. LLM USER PROMPT]:\n{user_prompt}", flush=True)
 
@@ -1007,6 +1532,7 @@ async def ask_tutor(
         max_tokens=140,
         timeout_seconds=15.0,
     )
+    flight.record(request.session_id, flight_turn_id, "llm_response", raw_response=answer, duration_ms=llm_ms)
     print(f"[6. LLM OUTPUT]     : {answer} ({llm_ms} ms)", flush=True)
     _ACTIVITY_TRACKER.record(
         session_id=request.session_id,
@@ -1028,7 +1554,7 @@ async def ask_tutor(
             settings=settings,
             text=answer,
             language_code=request.language,
-            speaker="priya",
+            speaker=settings.sarvam_tts_speaker,
         )
         print(f"[8. TTS RESULT]     : wav_b64_len={len(audio_b64)} ({tts_ms} ms)", flush=True)
         session.last_audio_base64 = audio_b64
@@ -1056,14 +1582,1041 @@ async def ask_tutor(
     )
 
 
+@router.post("/api/v1/demo/ask-live-stream")
+async def ask_live_tutor_stream(
+    request: Request,
+    session_id: str = Form("desktop_live_call"),
+    client_turn_id: str = Form(""),
+    client_speech_end_perf_ms: float | None = Form(None),
+    client_speech_end_wall_ms: float | None = Form(None),
+    precomputed_transcript: str | None = Form(None),
+    language: str = Form("en-IN"),
+    overlay_rect: str | None = Form(None),
+    audio: UploadFile = File(...),
+    frame_start: UploadFile | None = File(None),
+    frame_end: UploadFile | None = File(None),
+    settings: AppSettings = Depends(get_app_settings),
+) -> StreamingResponse:
+    """
+    Input:
+        request (Request): FastAPI request for disconnect/cancellation detection.
+        session_id (str): Active teaching session identifier.
+        language (str): Default teaching language BCP-47 code.
+        overlay_rect (str | None): Normalized floating overlay exclusion rectangle(s).
+        audio (UploadFile): Learner voice audio blob.
+        frame_start (UploadFile | None): Optional frame captured at speech onset.
+        frame_end (UploadFile | None): Optional frame captured at speech end.
+        settings (AppSettings): Validated application settings.
+
+    Processing:
+        1. Check `LIVE_STREAMING_ENABLED` feature flag; emit fallback signal if disabled.
+        2. Run STT (`saaras:v4`), resolve dynamic language state, select cached prefetch
+           screen snapshot, and run selective scoped `retrieve_live_context()`.
+        3. Stream Sarvam-105B SSE tokens through `IncrementalTutorStreamParser`,
+           synthesizing and emitting each validated `phrase` event with complete playable
+           Bulbul v4 WS audio immediately (before full LLM generation completes).
+        4. Emit typed `done` event after committing `apply_pedagogical_decision()`.
+
+    Output:
+        StreamingResponse: `text/event-stream` with `meta`, `phrase`, `done`, or `error` events.
+
+    Edge Cases Considered:
+        - Preserves `/api/v1/demo/ask-live` untouched as fallback.
+        - Sets `fallback_allowed=False` once any phrase has been emitted (no duplicate replay).
+        - Stops immediately on client disconnect (`request.is_disconnected()`).
+    """
+    import os as _os
+
+    from backend.app.modules.m07_8_live_conversation.incremental_tutor_stream import (
+        IncrementalTutorStreamParser,
+        contains_json_fragment,
+        stream_sarvam_105b_sse,
+    )
+    from backend.app.modules.m07_10_visual_teaching.box_snapper import (
+        validate_grounding_box as _val_box,
+    )
+    from backend.app.modules.m12_checkpoint3.language_config import (
+        SUPPORTED_LANGUAGES as _SUPPORTED_LANGS,
+    )
+    from backend.app.modules.m12_checkpoint3.language_config import (
+        build_language_prompt_instruction as _build_lang_inst,
+    )
+    from backend.app.modules.m12_checkpoint3.language_config import (
+        normalize_language_code as _norm_lang,
+    )
+    from backend.app.modules.m12_checkpoint3.language_config import (
+        resolve_language_config as _resolve_lang_cfg,
+    )
+    from backend.app.modules.m12_checkpoint3.lesson_runtime import (
+        SESSION_MANAGER as _CP3_SESSIONS,
+    )
+    from backend.app.modules.m12_checkpoint3.live_retrieval import (
+        build_production_vector_fn as _build_prod_vec_fn,
+    )
+    from backend.app.modules.m12_checkpoint3.live_retrieval import (
+        retrieve_live_context as _retrieve_live_ctx,
+    )
+    from backend.app.modules.m12_checkpoint3.live_retrieval import (
+        should_query_remote_retrieval as _should_remote_ret,
+    )
+    from backend.app.modules.m12_checkpoint3.pedagogy import (
+        build_persistent_tutor_system_prompt as _build_ped_prompt,
+    )
+    from backend.app.modules.m12_checkpoint3.pedagogy import (
+        parse_pedagogical_output as _parse_ped_output,
+    )
+
+    audio_bytes = await audio.read()
+    filename = audio.filename or "q.webm"
+    ctype = audio.content_type or "audio/webm"
+    end_bytes = await frame_end.read() if frame_end is not None else b""
+    start_bytes = await frame_start.read() if frame_start is not None else b""
+    latest_bytes = end_bytes or start_bytes
+    flight.record(session_id, client_turn_id, "trigger", trigger="mic", endpoint="/api/v1/demo/ask-live-stream", frame_source="end" if end_bytes else "start" if start_bytes else "none", frame_bytes=len(latest_bytes))
+    _write_diag_frame(session_id, client_turn_id, "start", start_bytes)
+    _write_diag_frame(session_id, client_turn_id, "end", end_bytes)
+
+    def _sse(event_obj: dict[str, object]) -> str:
+        """
+        Input:
+            event_obj (dict[str, object]): Serializable event payload.
+
+        Processing:
+            1. Encode payload as compact UTF-8 SSE `data:` frame.
+
+        Output:
+            str: SSE frame ending with blank line.
+
+        Edge Cases Considered:
+            - Uses `ensure_ascii=False` so Indic scripts stream without bloat.
+        """
+        return f"data: {json.dumps(event_obj, ensure_ascii=False)}\n\n"
+
+    async def _gen() -> Any:
+        """
+        Input:
+            None (captures uploaded media & settings from request closure).
+
+        Processing:
+            1. Yield `meta`, ordered `phrase` (with audio + grounded annotations), and `done`.
+            2. Commit pedagogical state once after stream completes cleanly.
+
+        Output:
+            AsyncIterator[str]: SSE frames.
+
+        Edge Cases Considered:
+            - Never yields `fallback_allowed=True` after partial speech delivery.
+        """
+        if not latest_bytes:
+            flight.record(session_id, client_turn_id, "capture_required", reason="no_captured_frame", endpoint="ask-live-stream")
+            yield _sse({"type": "error", "detail": "screen_capture_required", "fallback_allowed": False})
+            return
+        if _os.getenv("LIVE_STREAMING_ENABLED", "true").lower() == "false":
+            yield _sse({
+                "type": "error",
+                "detail": "streaming_disabled",
+                "fallback_reason": "streaming_disabled",
+                "fallback_allowed": True,
+            })
+            return
+
+        t0 = time.perf_counter()
+
+        _write_latency_event(
+            session_id,
+            client_turn_id,
+            "speech_end",
+            client_perf_ms=client_speech_end_perf_ms,
+            speech_end_wall_ms=client_speech_end_wall_ms,
+        )
+        flight.record(session_id, client_turn_id, "speech_end", speech_end_wall_ms=client_speech_end_wall_ms)
+
+        def _ts() -> str:
+            """
+            Input:
+                None (reads closure `t0` start time).
+
+            Processing:
+                1. Compute elapsed seconds since turn start.
+
+            Output:
+                str: Formatted elapsed timestamp like `T+0.42s`.
+
+            Edge Cases Considered:
+                - Clamps to non-negative float.
+            """
+            return f"T+{max(0.0, time.perf_counter() - t0):.2f}s"
+
+        emitted_count = 0
+        turn_seq = 0
+        open_voice = None
+        terminal = "cancelled"
+        try:
+            if precomputed_transcript and precomputed_transcript.strip():
+                transcript, det_lang, det_prob, stt_ms = (
+                    precomputed_transcript.strip(),
+                    None,
+                    None,
+                    0.0,
+                )
+                print(f"[{_ts()}] [STT] path=realtime_ws", flush=True)
+                flight.record(session_id, client_turn_id, "stt", path="realtime_ws", final_transcript=transcript)
+            else:
+                transcript, det_lang, det_prob, stt_ms = await transcribe_learner_audio(
+                    settings=settings,
+                    audio_bytes=audio_bytes,
+                    filename=filename,
+                    content_type=ctype,
+                    language_code="unknown",
+                )
+                print(f"[{_ts()}] [STT] path=rest_fallback", flush=True)
+                flight.record(session_id, client_turn_id, "stt", path="rest_fallback", reason="no_confirmed_realtime_transcript", final_transcript=transcript, duration_ms=stt_ms)
+            if not transcript:
+                terminal = "empty_transcript"
+                yield _sse({"type": "done", "session_id": session_id, "transcript": ""})
+                return
+
+            _write_latency_event(
+                session_id,
+                client_turn_id,
+                "final_transcript",
+                server_elapsed_ms=round((time.perf_counter() - t0) * 1000, 1),
+            )
+
+            cp3_sess = _CP3_SESSIONS.get_session(session_id)
+            turn_seq = (
+                _CP3_SESSIONS.allocate_turn_seq(session_id, client_turn_id, transcript)
+                if cp3_sess is not None
+                else 0
+            )
+            _ff_store = globals().setdefault("_FREEFORM_LANG_STATE", {})
+            if cp3_sess is not None:
+                active_lang_cfg = cp3_sess.compiled_lesson_context.language_config
+            else:
+                active_lang_cfg = _ff_store.get(session_id) or _resolve_lang_cfg(language)
+                _ff_store[session_id] = active_lang_cfg
+            effective_lang = active_lang_cfg.teaching_language
+            flight.record(session_id, client_turn_id, "session", lesson_title=cp3_sess.compiled_lesson_context.lesson_title if cp3_sess else None, step_id=_CP3_SESSIONS.get_current_step(session_id).step_id if cp3_sess else None, language=effective_lang)
+            lang_desc = _build_lang_inst(active_lang_cfg)
+
+            # Prefetch runs during speech. Never hold the audio critical path for it.
+            inflight = _PREFETCH_TASKS.get(session_id)
+            if inflight is not None and not inflight.done():
+                print(f"[{_ts()}] [PREFETCH NONBLOCKING] session={session_id}", flush=True)
+
+            pf_ok, pf_reason, cache_age, pf_diff = _has_complete_prefetch(
+                session_id=session_id,
+                latest_bytes=latest_bytes,
+                max_age_s=15.0,
+                max_luma_diff=0.015,
+            )
+            flight.record(session_id, client_turn_id, "screen_snapshot", valid=pf_ok, reason=pf_reason, age_s=cache_age, luma_diff=pf_diff, frame_hash=hashlib.sha256(latest_bytes).hexdigest()[:16] if latest_bytes else None)
+            if not pf_ok:
+                print(
+                    f"[{_ts()}] [PREFETCH BYPASS] session={session_id} reason={pf_reason} "
+                    f"age={cache_age:.1f}s luma_diff={pf_diff:.5f}",
+                    flush=True,
+                )
+
+            delivery = None
+            if cp3_sess is not None and client_turn_id:
+                delivery = {
+                    "phrases": {},
+                    "played": set(),
+                    "decision": None,
+                    "interrupted": False,
+                    "learner": transcript,
+                    "observation": "",
+                    "screen_current": pf_ok,
+                }
+                _register_delivery(session_id, turn_seq, delivery)
+            cached_pf = (
+                _PREFETCH_CACHE.get(session_id)
+                if pf_ok
+                else (time.monotonic(), "", "No current visual evidence.", {}, "")
+            )
+            if not pf_ok and latest_bytes:
+                try:
+                    from backend.app.modules.m07_10_visual_teaching.box_snapper import (
+                        build_indexed_word_boxes,
+                        extract_word_boxes_fast,
+                        filter_overlay_boxes,
+                    )
+                    fresh_boxes, fresh_ocr_ms = await extract_word_boxes_fast(latest_bytes)
+                    fresh_boxes = filter_overlay_boxes(fresh_boxes, _parse_overlay_regions(overlay_rect))
+                    fresh_map, fresh_text = build_indexed_word_boxes(fresh_boxes, max_items=220)
+                    cached_pf = (
+                        time.monotonic(), hashlib.sha256(latest_bytes).hexdigest()[:16],
+                        "Current captured window; elements from current frame OCR.", fresh_map, fresh_text,
+                    )
+                    flight.record(session_id, client_turn_id, "fresh_ocr", duration_ms=fresh_ocr_ms, element_count=len(fresh_map), reason=pf_reason)
+                except Exception as ocr_exc:
+                    flight.record(session_id, client_turn_id, "fresh_ocr_exception", error=ocr_exc)
+            _pf_ts, _pf_hash, pf_snapshot, id_map, id_text = cached_pf
+            screen_current = bool(_pf_hash and id_map and latest_bytes)
+            if delivery is not None:
+                delivery["screen_current"] = screen_current
+            flight.record(session_id, client_turn_id, "screen_elements", snapshot_hash=_pf_hash, element_count=len(id_map), elements_sent=id_text)
+            if _os.getenv("CACHED_BRANCHES", "false").lower() in {"1", "true", "yes", "on"} and cp3_sess is not None:
+                try:
+                    from backend.app.modules.m07_8_live_conversation.branch_cache import BRANCH_AUDIO_CACHE
+
+                    current_step = _CP3_SESSIONS.get_current_step(session_id)
+                    step_ids = [current_step.step_id]
+                    if current_step.next_step_id:
+                        step_ids.append(current_step.next_step_id)
+                    asyncio.create_task(
+                        BRANCH_AUDIO_CACHE.prepare(
+                            settings,
+                            session_id,
+                            step_ids,
+                            f"{current_step.objective}\n{pf_snapshot}",
+                            language,
+                            _pf_hash,
+                        )
+                    )
+                    print(f"[{_ts()}] [BRANCH CACHE] scheduled steps={len(step_ids)}", flush=True)
+                    flight.record(session_id, client_turn_id, "branch_cache", used=True, step_ids=step_ids)
+                except Exception as cache_exc:
+                    print(f"[{_ts()}] [BRANCH CACHE FALLBACK] {type(cache_exc).__name__}", flush=True)
+                    flight.record(session_id, client_turn_id, "branch_cache_error", error=cache_exc)
+            else:
+                flight.record(session_id, client_turn_id, "branch_cache", used=False, reason="disabled_or_no_lesson")
+            _live_bundle = None
+            retrieval_task = None
+            if cp3_sess is not None:
+                _cur_step = _CP3_SESSIONS.get_current_step(session_id)
+                _allow_remote = _should_remote_ret(transcript, session_id, _cur_step.step_id)
+                _prod_vec_fn = (
+                    _build_prod_vec_fn(settings, cp3_sess.compiled_lesson_context.learner_id)
+                    if _allow_remote
+                    else None
+                )
+                async def _traced_retrieval() -> Any:
+                    retrieval_t0 = time.perf_counter()
+                    bundle = await _retrieve_live_ctx(
+                        session_id=session_id,
+                        objective_id=_cur_step.step_id,
+                        query_text=f"{_cur_step.objective} {transcript}",
+                        compiled_context=cp3_sess.compiled_lesson_context.relevant_educational_context,
+                        source_ku_ids=cp3_sess.compiled_lesson_context.source_knowledge_unit_ids,
+                        graph_node_ids=cp3_sess.compiled_lesson_context.source_graph_node_ids,
+                        allow_remote=_allow_remote,
+                        remote_vector_fn=_prod_vec_fn,
+                    )
+                    _write_latency_event(
+                        session_id,
+                        client_turn_id,
+                        "retrieval",
+                        server_elapsed_ms=round((time.perf_counter() - retrieval_t0) * 1000, 1),
+                        retrieval_status=bundle.status,
+                        blocked_reply=False,
+                    )
+                    flight.record(session_id, client_turn_id, "retrieval", status=bundle.status, duration_ms=bundle.latency_ms, remote=_allow_remote)
+                    return bundle
+
+                retrieval_task = asyncio.create_task(_traced_retrieval())
+                print(
+                    f"[{_ts()}] [LIVE RETRIEVAL BACKGROUND] session={session_id} "
+                    f"remote={_allow_remote}",
+                    flush=True,
+                )
+            _vis_labels = [
+                str(v.get("text", "")).strip()
+                for v in id_map.values()
+                if isinstance(v, dict) and v.get("text")
+            ]
+            shared_ctx = _CP3_SESSIONS.build_compact_prompt_context(
+                session_id, retrieved_bundle=_live_bundle, visible_labels=_vis_labels
+            )
+            screen_change = ""
+            if cp3_sess is not None:
+                prior = cp3_sess.current_observed_state.get("ocr_labels", [])
+                labels = list(dict.fromkeys(_vis_labels))
+                if prior:
+                    added = [label for label in labels if label not in prior][-16:]
+                    removed = [label for label in prior if label not in labels][-16:]
+                    screen_change = f"OCR changes (possibly noisy): {removed} -> {added}"
+                    shared_ctx += "\n" + screen_change
+                cp3_sess.current_observed_state["ocr_labels"] = labels
+            is_short = len(transcript.split()) <= 2
+            yield _sse(
+                {
+                    "type": "meta",
+                    "client_turn_id": client_turn_id,
+                    "turn_seq": turn_seq,
+                    "session_id": session_id,
+                    "transcript": transcript,
+                    "det_lang": det_lang,
+                    "det_prob": det_prob,
+                    "stt_ms": stt_ms,
+                    "retrieval_status": _live_bundle.status if _live_bundle else "FREEFORM_LOCAL",
+                    "retrieval_ms": _live_bundle.latency_ms if _live_bundle else 0.0,
+                }
+            )
+
+            sys_prompt = _build_ped_prompt(lang_desc)
+            user_prompt = (
+                (f"{shared_ctx}\n\n" if shared_ctx else "")
+                + f"Language state: current={effective_lang}, "
+                f"style={active_lang_cfg.current_style}, "
+                f"locked={active_lang_cfg.language_locked}, "
+                + (
+                    "stt_detected=ignored_short_utterance\n\n"
+                    if is_short
+                    else f"stt_detected={det_lang} (prob={det_prob})\n\n"
+                )
+                + f"Snapshot:\n{pf_snapshot}\n\n"
+                f"Screen elements (row-wise, left-to-right):\n{id_text}\n\n"
+                f"Learner utterance: {transcript}"
+            )
+
+            from backend.app.modules.m07_8_live_conversation.sarvam_streaming import (
+                build_sarvam_tts_ws_config,
+                bulbul_connection,
+                synthesize_connected_phrase,
+            )
+            from backend.app.modules.m07_8_live_conversation.routing import feature_enabled
+            from backend.app.modules.m07_8_live_conversation.persistent_audio import PERSISTENT_BULBUL
+
+            voice_stack = contextlib.AsyncExitStack()
+            open_voice = None
+            reuse_voice = not feature_enabled("PERSISTENT_TTS", True)
+            persistent_generation = PERSISTENT_BULBUL.begin_turn(session_id)
+            if not reuse_voice:
+                # The pool owns the session socket; no per-turn handshake is started here.
+                pass
+            else:
+                open_voice = asyncio.create_task(
+                    voice_stack.enter_async_context(bulbul_connection(settings))
+                )
+            configure_voice = True
+            parser = IncrementalTutorStreamParser(
+                on_event=lambda name, fields: flight.record(session_id, client_turn_id, name, source="incremental_tutor_stream.py:IncrementalTutorStreamParser", **fields)
+            )
+            flight.record(session_id, client_turn_id, "llm_request", model=settings.sarvam_text_model, system_prompt=sys_prompt, user_prompt=user_prompt, streaming=True)
+            t_llm = time.perf_counter()
+            ttft_ms: float | None = None
+            first_phrase_ms: float | None = None
+            first_audio_byte_ms: float | None = None
+            llm_done_t: float | None = None
+            first_tts_start_t: float | None = None
+            llm_tts_overlap_ms = 0.0
+            phrases_out: list[str] = []
+            all_anns: list[dict[str, object]] = []
+            lang_switched = False
+            asked_this_turn: set[str] = set()
+            completed_cleanly = False
+            disconnected = False
+
+            async def _build_anns(target_ids: list[str], target_confident: bool) -> list[dict[str, object]]:
+                """
+                Input:
+                    target_ids (list[str]): OCR element IDs selected by LLM for this phrase.
+
+                Processing:
+                    1. Map IDs strictly through `id_map` and validate with `validate_grounding_box`.
+
+                Output:
+                    list[dict[str, object]]: Validated overlay annotation objects.
+
+                Edge Cases Considered:
+                    - Ignores invalid or unknown element IDs without guessing coordinates.
+                """
+                out_anns: list[dict[str, object]] = []
+                if not target_confident:
+                    return out_anns
+                for tid in target_ids:
+                    entry = id_map.get(tid)
+                    if not entry:
+                        continue
+                    box = [entry["nx1"], entry["ny1"], entry["nx2"], entry["ny2"]]
+                    if _val_box(box, "WINOCR_EXACT", label=entry.get("text", "")) != "GROUNDED":
+                        continue
+                    badge = str(entry.get("text", tid))[:24]
+                    out_anns.append(
+                        {
+                            "annotation_type": "HIGHLIGHT",
+                            "badge_label": badge,
+                            "normalized_box": {
+                                "nx1": box[0],
+                                "ny1": box[1],
+                                "nx2": box[2],
+                                "ny2": box[3],
+                            },
+                            "visual_style": {
+                                "stroke": "#38bdf8",
+                                "fill": "rgba(56, 189, 248, 0.20)",
+                                "strokeWidth": 3,
+                                "badgeLabel": badge,
+                            },
+                        }
+                    )
+                return out_anns
+
+            async def _build_phrase_event(ev: Any) -> dict[str, object] | None:
+                """
+                Input:
+                    ev (StreamPhraseEvent): Validated phrase event from incremental parser.
+
+                Processing:
+                    1. Resolve language update once on first phrase before TTS synthesis.
+                    2. Ground OCR element IDs and synthesize playable Bulbul v4 WS audio.
+
+                Output:
+                    dict[str, object]: Serializable SSE `phrase` event dictionary.
+
+                Edge Cases Considered:
+                    - Updates `effective_lang` strictly BEFORE synthesizing audio.
+                """
+                nonlocal effective_lang, active_lang_cfg, cp3_sess, lang_switched
+                nonlocal first_phrase_ms, first_audio_byte_ms, first_tts_start_t
+                nonlocal reuse_voice, configure_voice
+                from backend.app.modules.m07_10_visual_teaching.box_snapper import sanitize_spoken_text
+                if not lang_switched:
+                    llm_rl = (ev.reply_lang or "").strip()
+                    llm_lk = (ev.language_lock or "").strip().upper()
+                    cand = ""
+                    if llm_rl and llm_rl.upper() != "KEEP":
+                        norm_llm = _norm_lang(llm_rl)
+                        if norm_llm in _SUPPORTED_LANGS:
+                            cand = norm_llm
+                    elif (
+                        not active_lang_cfg.language_locked
+                        and not is_short
+                        and det_lang
+                        and (det_prob is None or float(det_prob) >= 0.70)
+                    ):
+                        norm_stt = _norm_lang(det_lang)
+                        if norm_stt in _SUPPORTED_LANGS:
+                            cand = norm_stt
+                    if (
+                        cand
+                        and cand != effective_lang
+                        and (not active_lang_cfg.language_locked or llm_lk in {"LOCK", "UNLOCK"})
+                    ):
+                        if cp3_sess is not None:
+                            cp3_sess = _CP3_SESSIONS.switch_teaching_language(session_id, cand)
+                            active_lang_cfg = cp3_sess.compiled_lesson_context.language_config
+                        else:
+                            active_lang_cfg = _resolve_lang_cfg(cand)
+                            _ff_store[session_id] = active_lang_cfg
+                        effective_lang = cand
+                    if llm_lk == "LOCK":
+                        active_lang_cfg.language_locked = True
+                    elif llm_lk == "UNLOCK":
+                        active_lang_cfg.language_locked = False
+                    if ev.reply_style and ev.reply_style.upper() != "KEEP":
+                        active_lang_cfg.current_style = ev.reply_style.lower()
+                    print(
+                        f"[{_ts()}] [STREAM LANG] stt={det_lang} prob={det_prob} "
+                        f"llm_lang={llm_rl or 'KEEP'} style={active_lang_cfg.current_style} "
+                        f"locked={active_lang_cfg.language_locked} -> tts_lang={effective_lang}",
+                        flush=True,
+                    )
+                    lang_switched = True
+                if first_phrase_ms is None:
+                    first_phrase_ms = round((time.perf_counter() - t_llm) * 1000, 1)
+                    _write_latency_event(
+                        session_id,
+                        client_turn_id,
+                        "first_sentence",
+                        server_elapsed_ms=round((time.perf_counter() - t0) * 1000, 1),
+                        llm_ms=first_phrase_ms,
+                    )
+                if first_tts_start_t is None:
+                    first_tts_start_t = time.perf_counter()
+                selected_ids = ev.target_ids if ev.needs_screen else []
+                anns = await _build_anns(selected_ids, ev.target_confident)
+                all_anns.extend(anns)
+                spoken_text = sanitize_spoken_text(ev.say_text, selected_ids, id_map)
+                if "?" in spoken_text or "؟" in spoken_text:
+                    key = " ".join(unicodedata.normalize("NFKC", spoken_text).casefold().split())
+                    previous = {
+                        " ".join(unicodedata.normalize("NFKC", q.question_text).casefold().split())
+                        for q in (cp3_sess.pending_questions if cp3_sess else [])
+                        if q.objective_id == (_CP3_SESSIONS.get_current_step(session_id).step_id if cp3_sess else "")
+                    }
+                    assessment = (
+                        _CP3_SESSIONS.get_or_create_assessment(
+                            session_id, _CP3_SESSIONS.get_current_step(session_id)
+                        ) if cp3_sess else None
+                    )
+                    if key in previous or key in asked_this_turn or (
+                        assessment is not None and assessment.verification_attempts >= 2
+                    ):
+                        flight.record(session_id, client_turn_id, "question_suppressed", reason="already_asked_or_limit", speech=spoken_text)
+                        return None
+                    asked_this_turn.add(key)
+                if contains_json_fragment(spoken_text):
+                    flight.record(session_id, client_turn_id, "parser_failure", reason="json_fragment_blocked_before_tts", speech=spoken_text)
+                    return None
+                if not spoken_text:
+                    return None
+                print(
+                    f"[{_ts()}] [ANNOTATION TRACE] user_text={transcript[:240]!r} "
+                    f"elements={id_text[:1200]!r} raw_llm={parser.raw_text[:1200]!r} "
+                    f"needs_screen={ev.needs_screen!r} target_confident={ev.target_confident!r} "
+                    f"chosen_target={selected_ids!r} "
+                    f"final_spoken={spoken_text[:300]!r}",
+                    flush=True,
+                )
+                flight.record(session_id, client_turn_id, "parser_fields", seq=ev.seq, speech=ev.say_text, target_ids=ev.target_ids, needs_screen=ev.needs_screen, target_confident=ev.target_confident, reply_lang=ev.reply_lang, intent=ev.intent, action=ev.action)
+                flight.record(session_id, client_turn_id, "annotation", chosen_ids=selected_ids, elements=[id_map.get(tid) for tid in selected_ids], boxes=anns, reason="no_confident_target" if selected_ids and not ev.target_confident else "no_target" if not selected_ids else "grounded")
+                print(
+                    f"[{_ts()}] [SPEECH TRACE] raw_llm={parser.raw_text[:1200]!r} "
+                    f"learner_speech={spoken_text[:300]!r} tts_input={spoken_text[:300]!r}",
+                    flush=True,
+                )
+                audio_ready = False
+                if not reuse_voice:
+                    try:
+                        flight.record(session_id, client_turn_id, "tts_connect", mode="persistent", seq=ev.seq)
+                        audio_b64, ttfa, tts_ms, mime = await PERSISTENT_BULBUL.synthesize(
+                            session_id,
+                            settings,
+                            spoken_text,
+                            effective_lang,
+                            generation_id=persistent_generation,
+                            current_generation=lambda: PERSISTENT_BULBUL._generations.get(session_id, 0),
+                        )
+                        audio_ready = True
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as tts_exc:
+                        flight.record(session_id, client_turn_id, "tts_fallback", mode="persistent", error=tts_exc)
+                        print(
+                            f"[{_ts()}] [PERSISTENT TTS FALLBACK] "
+                            f"reason={type(tts_exc).__name__}:{tts_exc}",
+                            flush=True,
+                        )
+                        reuse_voice = True
+                if reuse_voice and open_voice is not None:
+                    try:
+                        flight.record(session_id, client_turn_id, "tts_connect", mode="fresh_websocket", seq=ev.seq)
+                        ws = await open_voice
+                        config = (
+                            build_sarvam_tts_ws_config(
+                                effective_lang, settings.sarvam_tts_speaker, pace=1.08
+                            )
+                            if configure_voice
+                            else None
+                        )
+                        async with asyncio.timeout(12):
+                            audio_b64, ttfa, tts_ms, mime = await synthesize_connected_phrase(
+                                ws, spoken_text, config
+                            )
+                        configure_voice = False
+                        audio_ready = True
+                    except Exception as tts_exc:
+                        flight.record(session_id, client_turn_id, "tts_fallback", mode="fresh_websocket", error=tts_exc)
+                        print(
+                            f"[{_ts()}] [FRESH TTS FALLBACK] "
+                            f"reason={type(tts_exc).__name__}:{tts_exc}",
+                            flush=True,
+                        )
+                if not audio_ready:
+                    flight.record(session_id, client_turn_id, "tts_connect", mode="unified_fallback", seq=ev.seq)
+                    audio_b64, ttfa, tts_ms, mime, _mdl, _spk = await _synthesize_unified_tts(
+                        settings=settings, text=spoken_text, language_code=effective_lang
+                    )
+                if first_audio_byte_ms is None:
+                    first_audio_byte_ms = round(
+                        (time.perf_counter() - t_llm - (tts_ms - ttfa) / 1000.0) * 1000, 1
+                    )
+                    _write_latency_event(
+                        session_id,
+                        client_turn_id,
+                        "tts_first_audio",
+                        server_elapsed_ms=round((time.perf_counter() - t0) * 1000, 1),
+                        llm_ms=first_audio_byte_ms,
+                        ttfa_ms=ttfa,
+                    )
+                flight.record(session_id, client_turn_id, "output", seq=ev.seq, caption=spoken_text, tts_input=spoken_text, first_audio_ms=ttfa, tts_total_ms=tts_ms, audio_mime=mime)
+                return {
+                    "type": "phrase",
+                    "seq": ev.seq,
+                    "turn_seq": turn_seq,
+                    "say_text": spoken_text,
+                    "audio_base64": audio_b64,
+                    "audio_mime": mime,
+                    "annotations": anns,
+                    "clear_annotations": bool(ev.explicit_clear_target),
+                    "language_code": effective_lang,
+                    "ttfa_ms": ttfa,
+                    "tts_ms": tts_ms,
+                    "first_phrase_ms": first_phrase_ms,
+                }
+
+            phrase_q: asyncio.Queue[Any] = asyncio.Queue(maxsize=3)
+            out_q: asyncio.Queue[dict[str, object] | None] = asyncio.Queue(maxsize=4)
+            prod_err: list[Exception] = []
+
+            async def _producer() -> None:
+                """
+                Input:
+                    None (reads closure prompts, parser, and `phrase_q`).
+
+                Processing:
+                    1. Continuously consume Sarvam-105B SSE deltas without waiting for TTS.
+                    2. Enqueue validated `StreamPhraseEvent`s with bounded backpressure.
+                    3. Explicitly close the upstream LLM stream on cancellation or error.
+
+                Output:
+                    None.
+
+                Edge Cases Considered:
+                    - Always pushes `None` sentinel into `phrase_q` so consumer terminates cleanly.
+                """
+                nonlocal ttft_ms, llm_done_t, disconnected
+                llm_stream = stream_sarvam_105b_sse(
+                    settings=settings,
+                    system_prompt=sys_prompt,
+                    user_prompt=user_prompt,
+                    max_tokens=340 if cp3_sess is not None else 240,
+                )
+                try:
+                    async for delta in llm_stream:
+                        flight.record(session_id, client_turn_id, "llm_chunk", chunk=delta)
+                        if await request.is_disconnected():
+                            disconnected = True
+                            break
+                        if ttft_ms is None:
+                            ttft_ms = round((time.perf_counter() - t_llm) * 1000, 1)
+                            _write_latency_event(
+                                session_id,
+                                client_turn_id,
+                                "llm_first_token",
+                                server_elapsed_ms=round((time.perf_counter() - t0) * 1000, 1),
+                                llm_ms=ttft_ms,
+                            )
+                        for ev in parser.feed(delta):
+                            await phrase_q.put(ev)
+                    if not disconnected:
+                        for ev in parser.flush():
+                            await phrase_q.put(ev)
+                    llm_done_t = time.perf_counter()
+                    flight.record(session_id, client_turn_id, "llm_done", model=settings.sarvam_text_model, duration_ms=round((llm_done_t-t_llm)*1000,1), raw_response=parser.raw_text)
+                except Exception as exc:
+                    flight.record(session_id, client_turn_id, "llm_exception", error=exc)
+                    prod_err.append(exc)
+                finally:
+                    with contextlib.suppress(Exception):
+                        await llm_stream.aclose()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await phrase_q.put(None)
+
+            async def _consumer() -> None:
+                """
+                Input:
+                    None (reads validated phrase events from `phrase_q`).
+
+                Processing:
+                    1. Synthesize each phrase sequentially in order via Bulbul v4 WS.
+                    2. Push completed playable `phrase` payloads onto `out_q`.
+                    3. Check client disconnect before and after synthesis.
+
+                Output:
+                    None.
+
+                Edge Cases Considered:
+                    - Always pushes `None` sentinel into `out_q` on exit.
+                """
+                nonlocal emitted_count, disconnected
+                try:
+                    while True:
+                        ev = await phrase_q.get()
+                        if ev is None:
+                            break
+                        if await request.is_disconnected():
+                            disconnected = True
+                            break
+                        ev.seq = emitted_count + 1
+                        payload = await _build_phrase_event(ev)
+                        if payload is None:
+                            continue
+                        if await request.is_disconnected():
+                            disconnected = True
+                            break
+                        emitted_count += 1
+                        phrases_out.append(str(payload["say_text"]))
+                        await out_q.put(payload)
+                except Exception as exc:
+                    flight.record(session_id, client_turn_id, "output_exception", error=exc)
+                    prod_err.append(exc)
+                finally:
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await out_q.put(None)
+
+            prod_task = asyncio.create_task(_producer())
+            cons_task = asyncio.create_task(_consumer())
+            try:
+                while True:
+                    item = await out_q.get()
+                    if item is None:
+                        break
+                    if await request.is_disconnected():
+                        disconnected = True
+                        break
+                    if delivery is not None:
+                        delivery["phrases"][item["seq"]] = item["say_text"]
+                    yield _sse(item)
+                completed_cleanly = not disconnected and not prod_err
+            finally:
+                for t in (prod_task, cons_task):
+                    if not t.done():
+                        t.cancel()
+                await asyncio.gather(prod_task, cons_task, return_exceptions=True)
+
+            if prod_err and emitted_count == 0:
+                raise prod_err[0]
+
+            llm_done_ms = (
+                round((llm_done_t - t_llm) * 1000, 1)
+                if llm_done_t is not None
+                else round((time.perf_counter() - t_llm) * 1000, 1)
+            )
+            if (
+                first_tts_start_t is not None
+                and llm_done_t is not None
+                and llm_done_t > first_tts_start_t
+            ):
+                llm_tts_overlap_ms = round((llm_done_t - first_tts_start_t) * 1000, 1)
+
+            full_answer = " ".join(phrases_out).strip()
+            prism_decision = None
+            if _os.getenv("PRISM_ROUTING", "false").lower() in {"1", "true", "yes", "on"} and full_answer:
+                try:
+                    from backend.app.modules.m07_8_live_conversation.routing import classify_reply
+
+                    tutor_question = (
+                        str(getattr(cp3_sess, "last_instruction", ""))
+                        or str(getattr(_CP3_SESSIONS.get_current_step(session_id), "objective", ""))
+                    ) if cp3_sess is not None else ""
+                    prism_decision = await classify_reply(settings, tutor_question, transcript)
+                    prism_route = (
+                        prism_decision.label
+                        if prism_decision.probability >= float(_os.getenv("PRISM_CONFIDENCE_THRESHOLD", "0.90"))
+                        else "OTHER"
+                    )
+                    flight.record(session_id, client_turn_id, "prism", label=prism_route, probability=prism_decision.probability, duration_ms=prism_decision.latency_ms)
+                    print(
+                        f"[{_ts()}] [PRISM] label={prism_route} "
+                        f"prob={prism_decision.probability:.3f} ms={prism_decision.latency_ms}",
+                        flush=True,
+                    )
+                    _write_latency_event(
+                        session_id,
+                        client_turn_id,
+                        "prism",
+                        server_elapsed_ms=prism_decision.latency_ms,
+                        label=prism_route,
+                        blocked_reply=False,
+                    )
+                except Exception as prism_exc:
+                    flight.record(session_id, client_turn_id, "prism_fallback", error=prism_exc)
+                    print(f"[{_ts()}] [PRISM FALLBACK] {type(prism_exc).__name__}", flush=True)
+                    prism_route = "OTHER"
+            else:
+                flight.record(session_id, client_turn_id, "prism", used=False, reason="disabled_or_no_answer")
+            adv_result = False
+            before_state = (
+                cp3_sess.current_teaching_state.value if cp3_sess is not None else "FREEFORM"
+            )
+            before_obj = (
+                _CP3_SESSIONS.get_current_step(session_id).step_id
+                if cp3_sess is not None
+                else "NONE"
+            )
+            ped_dec = None
+            if cp3_sess is not None and full_answer:
+                if completed_cleanly:
+                    ped_dec = _parse_ped_output(parser.raw_text, id_map)
+                    ped_dec.steps = [step for step in ped_dec.steps if step.say in phrases_out]
+                    if phrases_out:
+                        ped_dec.spoken_reply = phrases_out[0]
+                    observation = f"{pf_snapshot} | {screen_change}"[:1200]
+                    if delivery is not None:
+                        delivery["decision"] = ped_dec
+                        delivery["observation"] = observation
+                        _finish_stream_delivery(session_id, turn_seq)
+                    else:
+                        cp3_sess, adv_result = _CP3_SESSIONS.apply_pedagogical_decision(
+                            session_id, ped_dec, transcript, observation, turn_seq,
+                            screen_evidence_current=screen_current,
+                        )
+                elif delivery is not None:
+                    delivery["interrupted"] = True
+                    _finish_stream_delivery(session_id, turn_seq)
+                else:
+                    # Partial/interrupted delivery: record evidence WITHOUT advancing mastery!
+                    from backend.app.modules.m12_checkpoint3.session_memory import (
+                        MemoryDeliveryStatus,
+                    )
+
+                    _CP3_SESSIONS.record_conversation_turn(
+                        session_id=session_id,
+                        learner_text=transcript,
+                        tutor_reply=full_answer,
+                        observed_summary=f"stream_interrupted phrases={emitted_count}",
+                        event_id=f"{session_id}:stream:{turn_seq}",
+                        delivery_status=MemoryDeliveryStatus.INTERRUPTED,
+                        turn_seq=turn_seq,
+                    )
+                if delivery is None:
+                    _queue_session_snapshot(cp3_sess)
+            if _os.getenv("TUTOR_DIAG_TRACE", "false").lower() == "true":
+                try:
+                    diag_dir = Path("data/diag_traces")
+                    diag_dir.mkdir(parents=True, exist_ok=True)
+                    diag_row = {
+                        "ts": round(time.time(), 3),
+                        "session_id": session_id,
+                        "turn_seq": turn_seq,
+                        "transcript": transcript,
+                        "det_lang": det_lang,
+                        "det_prob": det_prob,
+                        "effective_lang": effective_lang,
+                        "before_obj": before_obj,
+                        "before_state": before_state,
+                        "after_obj": (
+                            _CP3_SESSIONS.get_current_step(session_id).step_id
+                            if cp3_sess is not None
+                            else "NONE"
+                        ),
+                        "after_state": (
+                            cp3_sess.current_teaching_state.value
+                            if cp3_sess is not None
+                            else "FREEFORM"
+                        ),
+                        "advanced": adv_result,
+                        "retrieval_status": (
+                            _live_bundle.status if _live_bundle else "FREEFORM_LOCAL"
+                        ),
+                        "provenance_ids": (_live_bundle.provenance_ids if _live_bundle else []),
+                        "system_prompt": sys_prompt,
+                        "user_prompt": user_prompt,
+                        "client_turn_id": client_turn_id,
+                        "raw_llm_output": parser.raw_text,
+                        "parsed_decision": (
+                            {
+                                "intent": ped_dec.intent.value,
+                                "action": ped_dec.action.value,
+                                "assessment": ped_dec.assessment_status.value,
+                                "rationale": ped_dec.rationale,
+                            }
+                            if ped_dec is not None
+                            else None
+                        ),
+                        "full_answer": full_answer,
+                        "prism": (
+                            {
+                                "label": prism_decision.label,
+                                "probability": prism_decision.probability,
+                                "confidence": prism_decision.confidence,
+                                "latency_ms": prism_decision.latency_ms,
+                            }
+                            if prism_decision is not None
+                            else None
+                        ),
+                        "annotations": all_anns,
+                        "timings_ms": {
+                            "stt": stt_ms,
+                            "retrieval": _live_bundle.latency_ms if _live_bundle else None,
+                            "ocr": None,
+                            "vision": None,
+                            "ttft": ttft_ms,
+                            "first_phrase": first_phrase_ms,
+                            "first_audio_byte": first_audio_byte_ms,
+                            "llm_tts_overlap": llm_tts_overlap_ms,
+                            "llm_done": llm_done_ms,
+                            "total": round((time.perf_counter() - t0) * 1000, 1),
+                        },
+                        "completed_cleanly": completed_cleanly,
+                    }
+                    with (diag_dir / f"{session_id}.jsonl").open("a", encoding="utf-8") as df:
+                        df.write(json.dumps(diag_row, ensure_ascii=False) + "\n")
+                except Exception as diag_exc:
+                    print(f"[DIAG TRACE ERROR] {diag_exc}", flush=True)
+            total_ms = round((time.perf_counter() - t0) * 1000, 1)
+            print(
+                f"[{_ts()}] [ASK-LIVE-STREAM] session={session_id} lang={effective_lang} "
+                f"ttft={ttft_ms}ms first_phrase={first_phrase_ms}ms "
+                f"overlap={llm_tts_overlap_ms}ms llm_done={llm_done_ms}ms "
+                f"phrases={emitted_count} clean={completed_cleanly} total={total_ms}ms",
+                flush=True,
+            )
+            terminal = "generated" if completed_cleanly else "interrupted"
+            if not disconnected:
+                yield _sse(
+                    {
+                        "type": "done",
+                        "session_id": session_id,
+                        "transcript": transcript,
+                        "language_code": effective_lang,
+                        "full_answer": full_answer,
+                        "route": prism_route if prism_decision is not None else "105b",
+                        "phrases_emitted": emitted_count,
+                        "next_mode": ped_dec.next_mode.value if ped_dec else "WAIT_ANSWER",
+                        "ttft_ms": ttft_ms,
+                        "first_phrase_ms": first_phrase_ms,
+                        "first_audio_byte_ms": first_audio_byte_ms,
+                        "llm_tts_overlap_ms": llm_tts_overlap_ms,
+                        "llm_done_ms": llm_done_ms,
+                        "total_ms": total_ms,
+                        "completed_cleanly": completed_cleanly,
+                        "state_version": cp3_sess.state_version if cp3_sess is not None else 0,
+                    }
+                )
+        except Exception as exc:
+            terminal = "error"
+            flight.record(session_id, client_turn_id, "stream_exception", error=exc, fallback_allowed=emitted_count == 0)
+            print(f"[{_ts()}] [ASK-LIVE-STREAM ERROR] {exc}", flush=True)
+            yield _sse(
+                {
+                    "type": "error",
+                    "detail": str(exc),
+                    "fallback_reason": f"{type(exc).__name__}:{exc}",
+                    "fallback_allowed": emitted_count == 0,
+                }
+            )
+        finally:
+            if open_voice is not None:
+                if not open_voice.done():
+                    open_voice.cancel()
+                await asyncio.gather(open_voice, return_exceptions=True)
+                await voice_stack.aclose()
+            pending = _STREAM_DELIVERY.get((session_id, turn_seq))
+            if pending is not None and terminal in {"cancelled", "error", "interrupted"}:
+                pending["interrupted"] = True
+                _finish_stream_delivery(session_id, turn_seq)
+            print(
+                f"[STREAM TERMINAL] session={session_id} turn={turn_seq} "
+                f"client={client_turn_id} outcome={terminal} phrases={emitted_count}",
+                flush=True,
+            )
+            flight.record(session_id, client_turn_id, "terminal", reason=terminal, phrases=emitted_count)
+
+    return StreamingResponse(
+        _gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 @router.post("/api/v1/demo/ask-live")
 async def ask_tutor_live_parallel(
     session_id: str = Form(...),
+    client_turn_id: str = Form(""),
     language: str = Form("hi-IN"),
     audio: UploadFile = File(...),
     frame_start: UploadFile | None = File(default=None),
     frame_end: UploadFile | None = File(default=None),
     overlay_rect: str | None = Form(default=None),
+    precomputed_transcript: str | None = Form(default=None),
+    precomputed_det_lang: str | None = Form(default=None),
+    precomputed_det_prob: float | None = Form(default=None),
+    precomputed_stt_ms: float | None = Form(default=None),
     settings: AppSettings = Depends(get_app_settings),
 ) -> dict[str, object]:
     """
@@ -1095,7 +2648,7 @@ async def ask_tutor_live_parallel(
 
     Edge Cases Considered:
         - Falls back gracefully to last cached observation if no fresh frame was supplied.
-        - Never assumes PowerPoint or Fade if not observed in the speech-window frames.
+        - Never assumes an application or UI state absent from the speech-window frames.
     """
     t_total = time.perf_counter()
 
@@ -1122,20 +2675,42 @@ async def ask_tutor_live_parallel(
     f_start_bytes = await frame_start.read() if frame_start is not None else None
     f_end_bytes = await frame_end.read() if frame_end is not None else None
     latest_bytes = f_end_bytes or f_start_bytes
+    flight.record(session_id, client_turn_id, "trigger", trigger="mic", endpoint="/api/v1/demo/ask-live", frame_source="end" if f_end_bytes else "start" if f_start_bytes else "none", frame_bytes=len(latest_bytes or b""))
+    if not latest_bytes:
+        flight.record(session_id, client_turn_id, "capture_required", reason="no_captured_frame", endpoint="ask-live")
+        return {"transcript": precomputed_transcript or "", "answer": "", "steps": [], "annotations": [], "audio_base64": None}
+    _write_diag_frame(session_id, client_turn_id, "start", f_start_bytes or b"")
+    _write_diag_frame(session_id, client_turn_id, "end", f_end_bytes or b"")
 
     print("\n================ [LIVE TURN TRACE] ================", flush=True)
     print(f"[{_ts()}] AUDIO RECEIVED : {len(audio_bytes)} bytes ({ctype})", flush=True)
 
-    # Step 1: Finalized learner transcript via Saaras v4 STT with TRUE auto language detection!
-    transcript, det_lang, det_prob, stt_ms = await transcribe_learner_audio(
-        settings=settings,
-        audio_bytes=audio_bytes,
-        filename=filename,
-        content_type=ctype,
-        language_code="unknown",
-    )
-    print(f"[{_ts()}] STT DONE ({stt_ms}ms | det_lang={det_lang} prob={det_prob}) : "
-          f"\"{transcript}\"", flush=True)
+    # Step 1: Reuse precomputed STT from streaming fallback to avoid double transcription!
+    if precomputed_transcript and precomputed_transcript.strip():
+        transcript = precomputed_transcript.strip()
+        det_lang = precomputed_det_lang or language
+        det_prob = float(precomputed_det_prob) if precomputed_det_prob is not None else 1.0
+        stt_ms = float(precomputed_stt_ms) if precomputed_stt_ms is not None else 0.0
+        print(
+            f"[{_ts()}] STT REUSED ({stt_ms}ms | det_lang={det_lang} prob={det_prob}) : "
+            f'"{transcript}"',
+            flush=True,
+        )
+        flight.record(session_id, client_turn_id, "stt", path="reused", final_transcript=transcript, duration_ms=stt_ms)
+    else:
+        transcript, det_lang, det_prob, stt_ms = await transcribe_learner_audio(
+            settings=settings,
+            audio_bytes=audio_bytes,
+            filename=filename,
+            content_type=ctype,
+            language_code="unknown",
+        )
+        print(
+            f"[{_ts()}] STT DONE ({stt_ms}ms | det_lang={det_lang} prob={det_prob}) : "
+            f'"{transcript}"',
+            flush=True,
+        )
+        flight.record(session_id, client_turn_id, "stt", path="rest", final_transcript=transcript, duration_ms=stt_ms)
     if not transcript:
         print("===================================================\n", flush=True)
         return {"transcript": "", "answer": "", "stt_ms": stt_ms, "total_ms": stt_ms}
@@ -1163,16 +2738,38 @@ async def ask_tutor_live_parallel(
     )
 
     # Zero keyword lists: language follows STT auto-detection + model's REPLY_LANG/STYLE/LOCK
+    # Treat initial `language` form param as default only — persist freeform state per session
     cp3_sess = _CP3_SESSIONS.get_session(session_id)
-    turn_seq = _CP3_SESSIONS.allocate_turn_seq(session_id) if cp3_sess is not None else 0
+    turn_seq = (
+        _CP3_SESSIONS.allocate_turn_seq(session_id, client_turn_id, transcript)
+        if cp3_sess is not None
+        else 0
+    )
     ped_decision = None
     ped_advanced = False
-    active_lang_cfg = (
-        cp3_sess.compiled_lesson_context.language_config
-        if cp3_sess is not None
-        else _resolve_lang_cfg(language)
-    )
+    _ff_store = globals().setdefault("_FREEFORM_LANG_STATE", {})
+    if cp3_sess is not None:
+        active_lang_cfg = cp3_sess.compiled_lesson_context.language_config
+    else:
+        active_lang_cfg = _ff_store.get(session_id) or _resolve_lang_cfg(language)
+        _ff_store[session_id] = active_lang_cfg
     effective_lang = active_lang_cfg.teaching_language
+    flight.record(session_id, client_turn_id, "session", lesson_title=cp3_sess.compiled_lesson_context.lesson_title if cp3_sess else None, step_id=_CP3_SESSIONS.get_current_step(session_id).step_id if cp3_sess else None, language=effective_lang)
+    lang_reason = "keep_default"
+    _is_short_utt = len(transcript.split()) <= 2
+    _stt_norm = _norm_lang(det_lang) if det_lang else ""
+    _stt_confident = (
+        bool(_stt_norm)
+        and _stt_norm in _SUPPORTED_LANGS
+        and not _is_short_utt
+        and (det_prob is None or float(det_prob) >= 0.70)
+    )
+    if active_lang_cfg.language_locked:
+        lang_reason = "locked_preserve"
+    elif _is_short_utt or (det_prob is not None and float(det_prob) < 0.70):
+        lang_reason = "ambiguous_preserve"
+    elif _stt_confident and _stt_norm != effective_lang:
+        lang_reason = "stt_detected_hint"
     lang_desc = _build_lang_inst(active_lang_cfg)
 
     session = _SESSION_MANAGER.get_or_create_session(session_id, language=effective_lang)
@@ -1199,7 +2796,6 @@ async def ask_tutor_live_parallel(
             extract_word_boxes_fast,
             extract_word_boxes_full_2x,
             filter_overlay_boxes,
-            parse_id_selection_response,
             snap_label_to_exact_box,
             validate_grounding_box,
         )
@@ -1214,6 +2810,15 @@ async def ask_tutor_live_parallel(
                 await asyncio.wait_for(asyncio.shield(inflight), timeout=6.0)
 
         cached_pf = _PREFETCH_CACHE.get(session_id)
+        pf_ok, pf_reason, cache_age, pf_diff = _has_complete_prefetch(
+            session_id=session_id,
+            latest_bytes=latest_bytes,
+            max_age_s=15.0,
+            max_luma_diff=0.015,
+        )
+        flight.record(session_id, client_turn_id, "screen_snapshot", valid=pf_ok, reason=pf_reason, age_s=cache_age, frame_hash=latest_hash)
+        if not pf_ok:
+            cached_pf = None
         cache_age = (time.monotonic() - cached_pf[0]) if cached_pf is not None else 999.0
         pf_diff = (
             _luma_mad(_PREFETCH_LUMA.get(session_id, []), _bytes_to_luma_64x36(latest_bytes))
@@ -1222,65 +2827,168 @@ async def ask_tutor_live_parallel(
         )
         # Visual similarity instead of brittle raw JPEG SHA-256 (fixes false PREFETCH STALE!)
         same_screen = cached_pf is not None and (not latest_bytes or pf_diff < 0.015)
-        use_prefetch = cached_pf is not None and cache_age <= 15.0 and same_screen
+        use_prefetch = pf_ok and cached_pf is not None and cache_age <= 15.0 and same_screen
         print(
             f"[{_ts()}] [PREFETCH CHECK] age={cache_age:.1f}s luma_diff={pf_diff:.5f} "
-            f"use_prefetch={use_prefetch} gemma_calls={0 if use_prefetch else 1}",
+            f"use_prefetch={use_prefetch} reason={pf_reason} gemma_calls={0 if use_prefetch else 1}",
             flush=True,
+        )
+
+        # Start retrieval before any fallback visual work.  The fallback route may
+        # still need both results for its prompt, but neither operation should wait
+        # for the other on the critical path.
+        from backend.app.modules.m12_checkpoint3.live_retrieval import (
+            build_production_vector_fn as _build_prod_vec_fn,
+        )
+        from backend.app.modules.m12_checkpoint3.live_retrieval import (
+            retrieve_live_context as _retrieve_live_ctx,
+        )
+        from backend.app.modules.m12_checkpoint3.live_retrieval import (
+            should_query_remote_retrieval as _should_remote_ret,
+        )
+
+        _live_bundle = None
+        retrieval_task = None
+        if cp3_sess is not None:
+            _cur_step = _CP3_SESSIONS.get_current_step(session_id)
+            _allow_remote = _should_remote_ret(transcript, session_id, _cur_step.step_id)
+            _prod_vec_fn = (
+                _build_prod_vec_fn(settings, cp3_sess.compiled_lesson_context.learner_id)
+                if _allow_remote
+                else None
+            )
+
+            async def _fallback_retrieval() -> Any:
+                retrieval_t0 = time.perf_counter()
+                bundle = await _retrieve_live_ctx(
+                    session_id=session_id,
+                    objective_id=_cur_step.step_id,
+                    query_text=f"{_cur_step.objective} {transcript}",
+                    compiled_context=cp3_sess.compiled_lesson_context.relevant_educational_context,
+                    source_ku_ids=cp3_sess.compiled_lesson_context.source_knowledge_unit_ids,
+                    graph_node_ids=cp3_sess.compiled_lesson_context.source_graph_node_ids,
+                    allow_remote=_allow_remote,
+                    remote_vector_fn=_prod_vec_fn,
+                )
+                _write_latency_event(
+                    session_id,
+                    client_turn_id,
+                    "retrieval",
+                    server_elapsed_ms=round((time.perf_counter() - retrieval_t0) * 1000, 1),
+                    retrieval_status=bundle.status,
+                    blocked_reply=False,
+                )
+                return bundle
+
+            retrieval_task = asyncio.create_task(_fallback_retrieval())
+            print(
+                f"[{_ts()}] [LIVE RETRIEVAL BACKGROUND] fallback session={session_id} "
+                f"remote={_allow_remote}",
+                flush=True,
+            )
+
+        # Guided turns use the same assessment contract even after a prefetch miss.
+        if cp3_sess is not None:
+            use_prefetch = use_prefetch and bool(cached_pf and cached_pf[2])
+            if not use_prefetch:
+                snapshot = "No current visual evidence."
+                fresh_map, fresh_text = {}, ""
+                if latest_bytes:
+                    gemma = SarvamGemmaVisionProvider(settings=settings)
+                    try:
+                        perception, ocr = await asyncio.gather(
+                            gemma.prefetch_screen_snapshot(latest_bytes),
+                            extract_word_boxes_fast(latest_bytes),
+                            return_exceptions=True,
+                        )
+                        if isinstance(perception, tuple):
+                            snapshot = perception[0]
+                        if isinstance(ocr, tuple):
+                            boxes = filter_overlay_boxes(ocr[0], overlay_regions)
+                            fresh_map, fresh_text = build_indexed_word_boxes(boxes, max_items=220)
+                    finally:
+                        await gemma.close()
+                if snapshot.strip():
+                    cached_pf = (time.monotonic(), latest_hash, snapshot, fresh_map, fresh_text)
+                    use_prefetch = True
+                else:
+                    cached_pf = None
+                    use_prefetch = False
+
+        if retrieval_task is not None:
+            _live_bundle = await retrieval_task
+            print(
+                f"[{_ts()}] [LIVE RETRIEVAL] status={_live_bundle.status} "
+                f"cache_hit={_live_bundle.cache_hit} vec={_live_bundle.vector_hits} "
+                f"graph={_live_bundle.graph_hits} prov={_live_bundle.provenance_ids[:4]} "
+                f"tokens={_live_bundle.tokens_used} ms={_live_bundle.latency_ms}",
+                flush=True,
+            )
+        shared_lesson_ctx = _CP3_SESSIONS.build_compact_prompt_context(
+            session_id,
+            retrieved_bundle=_live_bundle,
+            visible_labels=(
+                [item.get("text", "") for item in cached_pf[3].values()]
+                if use_prefetch and cached_pf
+                else None
+            ),
         )
 
         if use_prefetch and cached_pf is not None:
             _pf_ts, _pf_hash, pf_snapshot, id_map, id_text = cached_pf
-            lesson_ctx_block = _CP3_SESSIONS.build_compact_prompt_context(session_id)
-            sys_prompt = (
-                _build_ped_prompt(lang_desc)
-                if cp3_sess is not None
-                else (
-                    "You are HunarVerse AI, a real-time conversational teacher observing the "
-                    "learner's screen. Ground UI controls strictly from the element list.\n"
-                    f"Language rule: {lang_desc}\n"
-                    "Reply in EXACTLY 2 plain lines (NO JSON, NO coordinates):\n"
-                    "TARGET: <comma-separated B<n> ID(s) to highlight, e.g. B22,B24, or NONE>\n"
-                    "SAY: <1-2 short natural spoken sentences>"
-                )
-            )
+            lesson_ctx_block = shared_lesson_ctx
+            # Use the dynamic REPLY_LANG/STYLE/LOCK prompt for BOTH guided AND freeform Q&A
+            sys_prompt = _build_ped_prompt(lang_desc)
             t_fast = time.perf_counter()
+            fallback_user_prompt = (
+                (f"{lesson_ctx_block}\n\n" if lesson_ctx_block else "")
+                + f"Language state: current={effective_lang}, "
+                f"style={active_lang_cfg.current_style}, "
+                f"locked={active_lang_cfg.language_locked}, "
+                + (
+                    "stt_detected=ignored_short_utterance\n\n"
+                    if _is_short_utt
+                    else f"stt_detected={det_lang} (prob={det_prob})\n\n"
+                )
+                + f"Snapshot:\n{pf_snapshot}\n\n"
+                f"Screen elements (row-wise, left-to-right):\n{id_text}\n\n"
+                f"Learner utterance: {transcript}"
+            )
+            flight.record(session_id, client_turn_id, "llm_request", model=settings.sarvam_text_model, system_prompt=sys_prompt, user_prompt=fallback_user_prompt, streaming=False)
             raw_fast, fast_ms = await generate_sarvam_reasoning_response(
                 settings=settings,
                 system_prompt=sys_prompt,
-                user_prompt=(
-                    (f"{lesson_ctx_block}\n\n" if lesson_ctx_block else "")
-                    + f"Language state: current={effective_lang}, "
-                    f"style={active_lang_cfg.current_style}, "
-                    f"locked={active_lang_cfg.language_locked}, "
-                    + (
-                        "stt_detected=ignored_short_utterance\n\n"
-                        if len(transcript.split()) <= 2
-                        else f"stt_detected={det_lang} (prob={det_prob})\n\n"
-                    )
-                    + f"Snapshot:\n{pf_snapshot}\n\n"
-                    f"Screen elements (row-wise, left-to-right):\n{id_text}\n\n"
-                    f"Learner utterance: {transcript}"
-                ),
-                max_tokens=340 if cp3_sess is not None else 120,
+                user_prompt=fallback_user_prompt,
+                max_tokens=340 if cp3_sess is not None else 240,
                 timeout_seconds=10.0,
             )
+            flight.record(session_id, client_turn_id, "llm_response", model=settings.sarvam_text_model, raw_response=raw_fast, duration_ms=fast_ms, system_prompt=sys_prompt, elements_sent=id_text)
             vision_ms = round((time.perf_counter() - t_fast) * 1000, 1)
             t_box = time.perf_counter()
-            if cp3_sess is not None:
-                ped_decision = _parse_ped_output(raw_fast, id_map)
-                answer = ped_decision.spoken_reply
-                selected_boxes = ped_decision.selected_boxes
-                snap_status = ped_decision.snap_status
-            else:
-                answer, selected_boxes, snap_status = parse_id_selection_response(
-                    raw_fast, id_map
-                )
+            ped_decision = _parse_ped_output(raw_fast, id_map)
+            if not ped_decision.spoken_reply and raw_fast.lstrip().startswith(("{", "```")):
+                flight.record(session_id, client_turn_id, "parser_failure", reason="empty_or_invalid_structured_speech", raw_response=raw_fast)
+            flight.record(session_id, client_turn_id, "parser_fields", speech=ped_decision.spoken_reply, target_ids=[item.get("id") for item in ped_decision.selected_boxes], action=ped_decision.action.value, intent=ped_decision.intent.value)
+            answer = ped_decision.spoken_reply
+            selected_boxes = ped_decision.selected_boxes
+            snap_status = ped_decision.snap_status
             box_ms = round((time.perf_counter() - t_box) * 1000, 2)
             vision_mode = f"PREFETCH_HIT+105B({fast_ms}ms)"
             print(
                 f"[{_ts()}] {vision_mode} | snap={snap_status} box_ms={box_ms}ms "
-                f"targets={selected_boxes} reply=\"{answer}\"",
+                f'targets={selected_boxes} reply="{answer}"',
+                flush=True,
+            )
+            print(
+                f"[{_ts()}] [ANNOTATION TRACE] user_text={transcript[:240]!r} "
+                f"elements={id_text[:1200]!r} raw_llm={raw_fast[:1200]!r} "
+                f"chosen_target={[item.get('id') for item in selected_boxes]!r} "
+                f"final_spoken={answer[:300]!r}",
+                flush=True,
+            )
+            print(
+                f"[{_ts()}] [SPEECH TRACE] raw_llm={raw_fast[:1200]!r} "
+                f"learner_speech={answer[:300]!r} tts_input={answer[:300]!r}",
                 flush=True,
             )
         elif latest_bytes:
@@ -1290,7 +2998,21 @@ async def ask_tutor_live_parallel(
                     f"{cached_pf[1]} != {latest_hash}) -> fresh Gemma+WinOCR",
                     flush=True,
                 )
-            fresh_lesson_ctx = _CP3_SESSIONS.build_compact_prompt_context(session_id)
+            # On fresh vision fallback, also honor high-confidence STT language when unlocked
+            if (
+                not active_lang_cfg.language_locked
+                and _stt_confident
+                and _stt_norm != effective_lang
+            ):
+                effective_lang = _stt_norm
+                active_lang_cfg = _resolve_lang_cfg(effective_lang)
+                lang_desc = _build_lang_inst(active_lang_cfg)
+                lang_reason = "stt_detected_fresh"
+                if cp3_sess is not None:
+                    cp3_sess = _CP3_SESSIONS.switch_teaching_language(session_id, effective_lang)
+                else:
+                    _ff_store[session_id] = active_lang_cfg
+            fresh_lesson_ctx = shared_lesson_ctx
             enriched_q = (
                 f"{fresh_lesson_ctx}\n\nLanguage rule: {lang_desc}\n\n"
                 f"Learner utterance: {transcript}"
@@ -1299,24 +3021,7 @@ async def ask_tutor_live_parallel(
             )
             gemma = SarvamGemmaVisionProvider(settings=settings)
             try:
-                (
-                    (
-                        answer,
-                        g_target_label,
-                        _g_ignored_coords,
-                        vision_ms,
-                        p_tok,
-                        c_tok,
-                    ),
-                    (word_boxes, winocr_ms),
-                ) = await asyncio.gather(
-                    gemma.ask_plain_two_line(
-                        image_bytes=latest_bytes,
-                        question=enriched_q,
-                        language=effective_lang,
-                    ),
-                    extract_word_boxes_fast(latest_bytes),
-                )
+                word_boxes, winocr_ms = await extract_word_boxes_fast(latest_bytes)
                 t_box = time.perf_counter()
                 raw_word_boxes = list(word_boxes)
                 raw_cnt = len(raw_word_boxes)
@@ -1328,6 +3033,19 @@ async def ask_tutor_live_parallel(
                         flush=True,
                     )
                 id_map, id_text = build_indexed_word_boxes(word_boxes, max_items=220)
+                (
+                    answer,
+                    g_target_label,
+                    _g_ignored_coords,
+                    vision_ms,
+                    p_tok,
+                    c_tok,
+                ) = await gemma.ask_plain_two_line(
+                    image_bytes=latest_bytes,
+                    question=enriched_q,
+                    language=effective_lang,
+                    element_table=id_text,
+                )
                 print(
                     f"[{_ts()}] [OCR STAGES] raw={raw_cnt} filtered={len(word_boxes)} "
                     f"indexed={len(id_map)}",
@@ -1340,50 +3058,25 @@ async def ask_tutor_live_parallel(
                     id_map,
                     id_text,
                 )
-                # Pure OCR-only multi-label snapping (zero LLM coordinates ever!)
-                labels = [
+                # Resolve only IDs selected from the current structured element table.
+                target_ids = [
                     lbl.strip()
                     for lbl in (g_target_label or "").split(",")
                     if lbl.strip() and lbl.strip().upper() != "NONE"
                 ]
                 selected_boxes = []
                 snap_srcs: list[str] = []
-                for lbl in labels:
-                    snapped_box, snap_src = snap_label_to_exact_box(
-                        label=lbl,
-                        word_boxes=word_boxes,
-                        hint_bbox=None,
-                        pad_x=0.006,
-                        pad_y=0.009,
+                for target_id in target_ids:
+                    entry = id_map.get(target_id.upper())
+                    snapped_box = (
+                        [float(entry["nx1"]), float(entry["ny1"]), float(entry["nx2"]), float(entry["ny2"])]
+                        if entry is not None else None
                     )
-                    # Faster region-agnostic winner: single-pass full-frame 2x WinOCR
-                    # (benchmarked 212.5ms vs 397.3ms tiled, same 8/8 WINOCR_EXACT accuracy)
-                    if snapped_box is None and latest_bytes:
-                        try:
-                            _up_boxes, _up_ms = await extract_word_boxes_full_2x(latest_bytes)
-                            _up_filtered = filter_overlay_boxes(_up_boxes, overlay_regions)
-                            snapped_box, snap_src = snap_label_to_exact_box(
-                                label=lbl,
-                                word_boxes=_up_filtered,
-                                hint_bbox=None,
-                                pad_x=0.006,
-                                pad_y=0.009,
-                            )
-                            if snapped_box is not None:
-                                snap_src = f"{snap_src}_FULL_2X"
-                            print(
-                                f"[{_ts()}] [OCR FULL 2X RETRY] lbl={lbl!r} "
-                                f"raw={len(_up_boxes)} filtered={len(_up_filtered)} "
-                                f"ms={_up_ms}ms src={snap_src}",
-                                flush=True,
-                            )
-                        except Exception as _retry_exc:
-                            print(
-                                f"[{_ts()}] [OCR FULL 2X ERROR] {_retry_exc}",
-                                flush=True,
-                            )
+                    snap_src = "WINOCR_EXACT" if entry is not None else "NONE"
                     g_status = validate_grounding_box(
-                        snapped_box, snap_src, label=lbl
+                        snapped_box,
+                        snap_src,
+                        label=str(entry.get("text", "")) if entry else target_id,
                     )
                     if (
                         g_status == "GROUNDED"
@@ -1393,30 +3086,38 @@ async def ask_tutor_live_parallel(
                         selected_boxes.append(
                             {
                                 "id": "OCR",
-                                "label": lbl[:24],
+                                "label": str(entry.get("text", target_id))[:24],
                                 "bbox": snapped_box,
                                 "grounding_status": g_status,
                             }
                         )
                         snap_srcs.append(snap_src)
                     else:
-                        raw_matches = [
-                            (b["text"], round(b["nx1"], 3), round(b["ny1"], 3))
-                            for b in raw_word_boxes
-                            if lbl.lower() in str(b["text"]).lower()
-                        ][:4]
                         print(
-                            f"[{_ts()}] ANNOTATE REJECTED lbl={lbl!r} "
-                            f"src={snap_src} status={g_status} raw_matches={raw_matches}",
+                            f"[{_ts()}] ANNOTATE REJECTED target_id={target_id!r} "
+                            f"src={snap_src} status={g_status}",
                             flush=True,
                         )
                 box_ms = round((time.perf_counter() - t_box) * 1000, 2)
                 snap_status = "HIT" if selected_boxes else "MISS"
+                if target_ids and not selected_boxes:
+                    answer = "I could not identify that target clearly. Please tell me which element you mean."
                 vision_mode = f"GEMMA4+{','.join(snap_srcs) if snap_srcs else 'NONE'}"
                 print(
                     f"[{_ts()}] PARALLEL DONE (gemma={vision_ms}ms | winocr={winocr_ms}ms | "
                     f"box_ms={box_ms}ms | in={p_tok},out={c_tok}) | snap={snap_status} "
-                    f"targets={selected_boxes} reply=\"{answer}\"",
+                    f'targets={selected_boxes} reply="{answer}"',
+                    flush=True,
+                )
+                print(
+                    f"[{_ts()}] [ANNOTATION TRACE] user_text={transcript[:240]!r} "
+                    f"elements={id_text[:1200]!r} raw_llm={getattr(gemma, 'last_raw_content', answer)[:1200]!r} "
+                    f"chosen_target={target_ids!r} final_spoken={answer[:300]!r}",
+                    flush=True,
+                )
+                print(
+                    f"[{_ts()}] [SPEECH TRACE] raw_llm={getattr(gemma, 'last_raw_content', answer)[:1200]!r} "
+                    f"learner_speech={answer[:300]!r} tts_input={answer[:300]!r}",
                     flush=True,
                 )
             finally:
@@ -1466,55 +3167,6 @@ async def ask_tutor_live_parallel(
             answer = answer.replace("हाइलाइट कर दिया है", "देखें").replace("हाइलाइट किया है", "देखें")
             answer = answer.replace("हायलाइट केले आहे", "पहा").replace("હાઇલાઇટ કર્યું છે", "જુઓ")
 
-    # TOPIC_CHANGE (detected by model intent, zero keyword rules): rebuild task plan & speak task 1
-    if (
-        ped_decision is not None
-        and ped_decision.intent.value == "TOPIC_CHANGE"
-        and cp3_sess is not None
-    ):
-        try:
-            from backend.app.modules.m11_curriculum_planning.schemas import (
-                LessonSpec as _LessonSpec,
-            )
-            from backend.app.modules.m12_checkpoint3.lesson_runtime import (
-                generate_teaching_steps_llm as _gen_steps,
-            )
-
-            _ctx = cp3_sess.compiled_lesson_context
-            _new_les = _LessonSpec(
-                lesson_id=f"{_ctx.lesson_id}_tc_{cp3_sess.state_version + 1}",
-                title=transcript[:80],
-                learning_objective=transcript[:200],
-            )
-            _new_steps, _ = await _gen_steps(
-                target_skill=_ctx.target_skill,
-                lesson=_new_les,
-                educational_context=_ctx.relevant_educational_context,
-                teaching_mode=_ctx.selected_teaching_mode,
-                language=effective_lang,
-                proficiency=_ctx.learner_proficiency,
-            )
-            if _new_steps:
-                _ctx.lesson_title = _new_les.title
-                _ctx.learning_objectives = [_new_les.learning_objective]
-                _ctx.ordered_teaching_steps = _new_steps
-                _ctx.current_step_id = _new_steps[0].step_id
-                cp3_sess.current_step_id = _new_steps[0].step_id
-                cp3_sess.completed_steps = []
-                cp3_sess.retry_count = 0
-                cp3_sess.last_instruction = _new_steps[0].instruction
-                if answer:
-                    answer = f"{answer} {_new_steps[0].instruction}".strip()
-                else:
-                    answer = _new_steps[0].instruction
-                print(
-                    f"[{_ts()}] [TOPIC_CHANGE REBUILT] session={session_id} "
-                    f"new_topic={_new_les.title!r} steps={len(_new_steps)}",
-                    flush=True,
-                )
-        except Exception as _tc_exc:
-            print(f"[{_ts()}] [TOPIC_CHANGE ERROR] {_tc_exc}", flush=True)
-
     # Apply model-decided REPLY_LANG / STYLE / LOCK strictly BEFORE TTS synthesis!
     if ped_decision is not None:
         if ped_decision.language_lock == "UNLOCK":
@@ -1522,10 +3174,7 @@ async def ask_tutor_live_parallel(
         elif ped_decision.language_lock == "LOCK":
             active_lang_cfg.language_locked = True
         if ped_decision.reply_lang and ped_decision.reply_lang.upper() != "KEEP":
-            can_switch = (
-                not active_lang_cfg.language_locked
-                or ped_decision.language_lock == "LOCK"
-            )
+            can_switch = not active_lang_cfg.language_locked or ped_decision.language_lock == "LOCK"
             if can_switch:
                 cand_code = _norm_lang(ped_decision.reply_lang)
                 if cand_code in _SUPPORTED_LANGS:
@@ -1534,6 +3183,19 @@ async def ask_tutor_live_parallel(
                         active_lang_cfg = cp3_sess.compiled_lesson_context.language_config
                         if ped_decision.language_lock == "LOCK":
                             active_lang_cfg.language_locked = True
+                    elif cp3_sess is None and cand_code != effective_lang:
+                        _was_locked = active_lang_cfg.language_locked
+                        active_lang_cfg = _resolve_lang_cfg(cand_code)
+                        active_lang_cfg.language_locked = _was_locked
+                        _ff_store[session_id] = active_lang_cfg
+                    if cand_code != effective_lang:
+                        lang_reason = (
+                            "explicit_lock"
+                            if ped_decision.language_lock == "LOCK"
+                            else "explicit_unlock"
+                            if ped_decision.language_lock == "UNLOCK"
+                            else "explicit_or_model_switch"
+                        )
                     effective_lang = cand_code
                 else:
                     print(
@@ -1543,24 +3205,33 @@ async def ask_tutor_live_parallel(
                     )
         if ped_decision.reply_style and ped_decision.reply_style != "KEEP":
             active_lang_cfg.current_style = ped_decision.reply_style
-        print(
-            f"[{_ts()}] [LANG] stt={det_lang} prob={det_prob} "
-            f"reply_lang={effective_lang} style={active_lang_cfg.current_style} "
-            f"locked={active_lang_cfg.language_locked}",
-            flush=True,
-        )
+    session.language = effective_lang
+    print(
+        f"[{_ts()}] [LANG] stt={det_lang} prob={det_prob} "
+        f"reply_lang={effective_lang} style={active_lang_cfg.current_style} "
+        f"locked={active_lang_cfg.language_locked} reason={lang_reason} "
+        f"tts_lang={effective_lang}",
+        flush=True,
+    )
 
     # Step 4: Low-latency Bulbul v4 Flash WebSocket TTS (fallback to Bulbul v3 REST only on error)
+    from backend.app.modules.m07_8_live_conversation.incremental_tutor_stream import contains_json_fragment
+    if contains_json_fragment(answer):
+        flight.record(session_id, client_turn_id, "parser_failure", reason="json_fragment_blocked_before_fallback_tts", speech=answer)
+        answer = ""
+        ped_decision = None
     audio_b64: str | None = None
     audio_mime = "audio/mpeg"
     tts_ttfa_ms: float | None = None
     tts_ms: float | None = None
     if _is_sarvam_configured(settings) and answer:
+        flight.record(session_id, client_turn_id, "output", caption=answer, tts_input=answer)
         audio_b64, tts_ttfa_ms, tts_ms, audio_mime, _mdl, _spk = await _synthesize_unified_tts(
             settings=settings,
             text=answer,
             language_code=effective_lang,
         )
+        flight.record(session_id, client_turn_id, "tts_first_audio", first_audio_ms=tts_ttfa_ms, total_ms=tts_ms, model=_mdl)
         session.last_audio_base64 = audio_b64
         print(
             f"[{_ts()}] [ASK-LIVE AUDIO] b64_len={len(audio_b64 or '')} mime={audio_mime}",
@@ -1568,7 +3239,20 @@ async def ask_tutor_live_parallel(
         )
 
     if cp3_sess is not None and answer:
-        if ped_decision is not None:
+        if client_turn_id and ped_decision is not None and ped_decision.steps:
+            _register_delivery(
+                session_id,
+                turn_seq,
+                {
+                    "phrases": {i: step.say for i, step in enumerate(ped_decision.steps, 1)},
+                    "played": set(),
+                    "decision": ped_decision,
+                    "interrupted": False,
+                    "learner": transcript,
+                    "observation": f"app={detected_app} tab={active_tab}",
+                },
+            )
+        elif ped_decision is not None:
             cp3_sess, ped_advanced = _CP3_SESSIONS.apply_pedagogical_decision(
                 session_id=session_id,
                 decision=ped_decision,
@@ -1581,8 +3265,11 @@ async def ask_tutor_live_parallel(
                 session_id=session_id,
                 learner_text=transcript,
                 tutor_reply=answer,
+                turn_seq=turn_seq,
                 observed_summary=f"app={detected_app} boxes={len(annotations)}",
             )
+
+        _queue_session_snapshot(cp3_sess)
 
     total_ms = round((time.perf_counter() - t_total) * 1000, 1)
     print(
@@ -1638,6 +3325,7 @@ async def ask_tutor_live_parallel(
 
     return {
         "transcript": transcript,
+        "turn_seq": turn_seq,
         "language_code": effective_lang,
         "stt_detected_language": det_lang,
         "teaching_language_name": active_lang_cfg.teaching_language_name,

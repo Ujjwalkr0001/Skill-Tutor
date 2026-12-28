@@ -91,8 +91,8 @@ def decode_sarvam_audio_response(payload: dict[str, object]) -> str:
 async def synthesize_sarvam_speech(
     settings: AppSettings,
     text: str,
-    language_code: str = "hi-IN",
-    speaker: str = "priya",
+    language_code: str | None = None,
+    speaker: str | None = None,
     timeout_seconds: float = 20.0,
 ) -> tuple[str, float, str | None]:
     """
@@ -103,8 +103,8 @@ async def synthesize_sarvam_speech(
             Spoken feedback string to synthesize.
         language_code (str):
             Target BCP-47 language code (e.g., `hi-IN`, `en-IN`).
-        speaker (str):
-            Verified Bulbul v3 speaker name (default `priya`).
+        speaker (str | None):
+            Optional session/configured speaker identifier.
         timeout_seconds (float):
             Request timeout in seconds.
 
@@ -122,6 +122,8 @@ async def synthesize_sarvam_speech(
         - Converts HTTP/network errors into safe `ProviderError` without leaking API key.
     """
     key = validate_sarvam_api_key(settings)
+    language_code = language_code or settings.default_teaching_language
+    speaker = speaker or settings.sarvam_tts_speaker
     clean_text = text.strip()
     if not clean_text:
         raise ProviderError(message="Cannot synthesize empty speech text.")
@@ -136,7 +138,7 @@ async def synthesize_sarvam_speech(
                     "text": clean_text,
                     "target_language_code": language_code,
                     "speaker": speaker,
-                    "model": BULBUL_MODEL,
+                    "model": settings.sarvam_tts_model,
                 },
             )
     except httpx.TimeoutException as exc:

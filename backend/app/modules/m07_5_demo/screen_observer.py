@@ -300,6 +300,7 @@ def extract_screen_observations(
     max_cache_age_s: float = 4.0,
     diff_threshold: float = 3.5,
     non_blocking: bool = False,
+    generic_perception: bool = False,
 ) -> ObservedState | None:
     """
     Input:
@@ -323,8 +324,8 @@ def extract_screen_observations(
         2. Run Tier-0 32x18 grayscale MAD check BEFORE OCR when `allow_cache=True`.
         3. Acquire `_OCR_LOCK` (non-blocking if requested) and run CPU-tuned `RapidOCR`
            with `use_cls=False` (angle classifier disabled for live UI/camera frames).
-        4. Determine active application and active ribbon tab strictly from visible text
-           and pixel evidence, storing the result in `_FRAME_CACHE`.
+        4. In generic mode, return only current-frame OCR elements and normalized boxes.
+           App and tab heuristics are deliberately skipped.
 
     Output:
         ObservedState | None:
@@ -332,7 +333,6 @@ def extract_screen_observations(
 
     Edge Cases Considered:
         - Cross-platform and modality-agnostic cache gate (desktop, mobile, camera).
-        - Marks `active_ui_tab='APPLICATION_MISMATCH'` on non-PowerPoint frames.
         - Never queues background ticks behind higher-priority live user questions.
     """
     t0 = time.perf_counter()
@@ -396,6 +396,42 @@ def extract_screen_observations(
             )
             if y_center <= ribbon_limit_y:
                 ribbon_items.append((text_val, y_center, score_val))
+
+    if generic_perception:
+        generic_elements: list[str] = []
+        for text_val in visible_text:
+            if text_val not in generic_elements and len(text_val) <= 80:
+                generic_elements.append(text_val)
+            if len(generic_elements) >= 60:
+                break
+        limitations = []
+        if not visible_text:
+            limitations.append("No readable text detected in the captured screen frame.")
+        obs = ObservedState(
+            observation_id=f"obs_{uuid.uuid4().hex[:10]}",
+            session_id=session_id,
+            application_name="UNKNOWN",
+            active_ui_tab="UNCERTAIN",
+            visible_text=visible_text[:80],
+            visible_ui_elements=generic_elements,
+            current_application_state=(
+                f"Current screen; {len(generic_elements)} readable elements detected"
+            ),
+            supporting_evidence=[
+                f"frame:{hashlib.sha256(image_bytes).hexdigest()[:12]}",
+                f"dim:{img.width}x{img.height}",
+            ],
+            observation_method="LOCAL_OCR_RAPIDOCR_GENERIC",
+            provider_name="RapidOCR (ONNX CPU)",
+            model_identifier="rapidocr-onnxruntime",
+            confidence=min(0.95, 0.35 + 0.02 * len(generic_elements)),
+            ocr_latency_ms=ocr_ms,
+            ocr_boxes=ocr_boxes[:80],
+            limitations=limitations,
+        )
+        with _CACHE_LOCK:
+            _FRAME_CACHE[session_id] = (thumb, time.monotonic(), obs)
+        return obs
 
     def _detect_underline_tab() -> str | None:
         """
