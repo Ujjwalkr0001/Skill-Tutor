@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
-import subprocess
+import secrets
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -115,7 +115,7 @@ def _select_teaching_mode(
             "mode": "SCREEN_INTERACTIVE",
             "button_label": "Start Screen Learning",
             "launch_url": None,
-            "launch_endpoint": "/api/v1/cp3/launch-electron",
+            "launch_endpoint": None,
             "capture_sources": ["Desktop Screen", "Microphone"],
             "capabilities": [
                 "Gemma 4 Screen Understanding",
@@ -220,6 +220,7 @@ class StartLessonRequest(BaseModel):
     preferred_language: str = "hi"
     proficiency_level: str = "beginner"
     teaching_mode: str = "SCREEN_INTERACTIVE"
+    current_screen_context: str = ""
 
 
 class LaunchElectronRequest(BaseModel):
@@ -246,52 +247,11 @@ class SessionActionRequest(BaseModel):
 async def launch_electron_companion(
     body: LaunchElectronRequest | None = None,
 ) -> dict[str, Any]:
-    """
-    Input:
-        body (LaunchElectronRequest | None):
-            Optional opaque `session_id` to inject via process environment.
-
-    Processing:
-        1. Resolve local `npm` executable and `desktop-companion/` directory.
-        2. Inject `HUNARVERSE_SESSION_ID` and `HUNARVERSE_BIND_TOKEN` via `env`
-           (never via shell arguments or leaking full lesson context).
-        3. Spawn the fixed `desktop-companion` Electron app (`npm start`).
-
-    Output:
-        dict[str, Any]: Launch status, PID, and `connection_stage=PROCESS_LAUNCHED`.
-
-    Edge Cases Considered:
-        - Strictly launches only the hardcoded `desktop-companion` folder (no shell injection).
-        - Does NOT claim `TEACHING_STARTED` merely because a PID was created.
-    """
-    companion_dir = _REPO_ROOT / "desktop-companion"
-    npm_bin = shutil.which("npm.cmd") or shutil.which("npm")
-    if not companion_dir.exists() or not npm_bin:
-        raise HTTPException(
-            status_code=500, detail="desktop-companion directory or npm executable not found."
-        )
-    env = dict(os.environ)
-    sid = body.session_id if body else None
-    if sid:
-        sess = SESSION_MANAGER.get_session(sid)
-        if sess is None:
-            raise HTTPException(status_code=404, detail=f"Teaching session '{sid}' not found.")
-        env["HUNARVERSE_SESSION_ID"] = sess.session_id
-        env["HUNARVERSE_BIND_TOKEN"] = sess.binding_token
-        sess.connection_stage = ConnectionStage.PROCESS_LAUNCHED
-    proc = subprocess.Popen(
-        [npm_bin, "start"],
-        cwd=str(companion_dir),
-        env=env,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+    """A hosted API cannot launch a desktop app on the requesting device."""
+    raise HTTPException(
+        status_code=409,
+        detail="Run the desktop companion on the learner's device using the session binding shown in the web UI.",
     )
-    return {
-        "launched": True,
-        "pid": proc.pid,
-        "session_id": sid,
-        "connection_stage": ConnectionStage.PROCESS_LAUNCHED.value,
-    }
 
 
 def _session_snapshot(session_id: str) -> dict[str, Any]:
@@ -330,7 +290,9 @@ def _session_snapshot(session_id: str) -> dict[str, Any]:
         "current_step_index": cur.step_index,
         "total_steps": len(ctx.ordered_teaching_steps),
         "step_objective": cur.objective,
-        "current_instruction": sess.last_instruction or cur.instruction,
+        "learner_speech": sess.learner_speech or sess.last_instruction or cur.instruction,
+        # Backward-compatible alias; it contains learner-facing speech only.
+        "current_instruction": sess.learner_speech or sess.last_instruction or cur.instruction,
         "expected_outcome": cur.expected_post_state,
         "completed_steps": sess.completed_steps,
         "retry_count": sess.retry_count,
@@ -393,10 +355,13 @@ async def start_selected_lesson(req: StartLessonRequest) -> dict[str, Any]:
             teaching_mode=req.teaching_mode,
             preferred_language=req.preferred_language,
             proficiency=req.proficiency_level,
+            current_screen_context=req.current_screen_context,
             graph_node_ids=SESSION_MANAGER.get_graph_nodes(plan.curriculum_id),
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     sess = SESSION_MANAGER.create_session(ctx)
     print(
@@ -408,11 +373,12 @@ async def start_selected_lesson(req: StartLessonRequest) -> dict[str, Any]:
     return {
         "session": _session_snapshot(sess.session_id),
         "lesson_context": ctx.model_dump(mode="json"),
-        "launch_endpoint": (
-            "/api/v1/cp3/launch-electron"
+        "desktop_binding": (
+            {"session_id": sess.session_id, "binding_token": sess.binding_token}
             if ctx.selected_teaching_mode == "SCREEN_INTERACTIVE"
             else None
         ),
+        "launch_endpoint": None,
         "launch_url": (
             f"/api/v1/amve/camera-test?session_id={sess.session_id}"
             if ctx.selected_teaching_mode != "SCREEN_INTERACTIVE"
@@ -437,6 +403,10 @@ async def get_latest_teaching_session() -> dict[str, Any]:
     Edge Cases Considered:
         - Safe when no teaching session has been started yet.
     """
+    from backend.app.core.config import get_settings
+
+    if get_settings().environment == "production":
+        return {"active": False, "session": None}
     sess = SESSION_MANAGER.get_latest_session()
     if sess is None:
         return {"active": False, "session": None}
@@ -478,6 +448,32 @@ async def bind_teaching_session(session_id: str, body: BindSessionRequest) -> di
     Edge Cases Considered:
         - Rejects invalid/expired binding tokens with HTTP 403.
     """
+    from backend.app.core.config import get_settings
+
+    if get_settings().environment == "production" and not body.binding_token:
+        raise HTTPException(status_code=403, detail="Session binding token required")
+    if SESSION_MANAGER.get_session(session_id) is None and body.binding_token:
+        from backend.app.core.config import get_settings
+        from backend.app.modules.m12_checkpoint3 import live_retrieval
+        from backend.app.modules.m12_checkpoint3.session_memory import (
+            NeonSessionStore,
+            is_durable_memory_enabled,
+        )
+
+        if is_durable_memory_enabled():
+            store = live_retrieval.session_store(get_settings())
+            if store is not None:
+                saved = await NeonSessionStore(store).load_session(session_id)
+                if saved is not None:
+                    if (
+                        saved.get("session_id") != session_id
+                        or not secrets.compare_digest(body.binding_token, saved["binding_token"])
+                        or time.time() > saved["binding_expires_at"]
+                    ):
+                        raise HTTPException(
+                            status_code=403, detail="Invalid or expired session binding"
+                        )
+                    SESSION_MANAGER.restore_session_from_dict(saved)
     try:
         sess = SESSION_MANAGER.bind_companion(session_id, body.binding_token)
     except KeyError as exc:
@@ -485,7 +481,8 @@ async def bind_teaching_session(session_id: str, body: BindSessionRequest) -> di
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
-    sess.connection_stage = ConnectionStage.LESSON_CONTEXT_LOADED
+    if not sess.context_acknowledged:
+        sess.connection_stage = ConnectionStage.LESSON_CONTEXT_LOADED
     print(
         f"[COMPANION BOUND] kind={body.companion_kind} session_id={sess.session_id} "
         f"curriculum_id={sess.curriculum_id} lesson_id={sess.selected_lesson_id} "
@@ -534,9 +531,7 @@ class SwitchLanguageRequest(BaseModel):
 
 
 @router.post("/api/v1/cp3/sessions/{session_id}/language")
-async def switch_session_language(
-    session_id: str, body: SwitchLanguageRequest
-) -> dict[str, Any]:
+async def switch_session_language(session_id: str, body: SwitchLanguageRequest) -> dict[str, Any]:
     """
     Input:
         session_id (str): Active teaching session ID.
@@ -716,12 +711,14 @@ async def handle_session_action(session_id: str, body: SessionActionRequest) -> 
             SESSION_MANAGER.advance_step(session_id)
         elif act == "repeat":
             cur = SESSION_MANAGER.get_current_step(session_id)
+            sess.tutor_instruction = cur.instruction
+            sess.learner_speech = cur.instruction
             sess.last_instruction = cur.instruction
             sess.current_teaching_state = TeachingState.EXPLAINING
         elif act in {"help", "check"}:
-            cur = SESSION_MANAGER.get_current_step(session_id)
-            msg = body.feedback or cur.corrective_guidance
-            SESSION_MANAGER.record_correction(session_id, msg)
+            # corrective_guidance is internal lesson state; the session manager creates
+            # learner_speech for this action in the active teaching language.
+            SESSION_MANAGER.record_correction(session_id, body.feedback or "")
         elif act == "pause":
             SESSION_MANAGER.set_status(session_id, TeachingState.PAUSED, "PAUSED")
         elif act == "resume":
@@ -973,8 +970,7 @@ async def prepare_autonomous_learning(req: PrepareLearningRequest) -> dict[str, 
     SESSION_MANAGER.store_curriculum(
         plan,
         graph_node_ids=[
-            (n.get("id", "") if isinstance(n, dict) else getattr(n, "id", ""))
-            for n in graph.nodes
+            (n.get("id", "") if isinstance(n, dict) else getattr(n, "id", "")) for n in graph.nodes
         ],
     )
     teaching_mode = _select_teaching_mode(

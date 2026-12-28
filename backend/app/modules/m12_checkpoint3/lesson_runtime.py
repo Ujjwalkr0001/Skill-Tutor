@@ -30,6 +30,24 @@ from backend.app.modules.m12_checkpoint3.pedagogy import (
     PedagogicalDecision,
     UnderstandingStatus,
 )
+from backend.app.modules.m12_checkpoint3.session_memory import (
+    ConceptEvidenceRecord,
+    ConceptMemoryState,
+    ConversationEvent,
+    MemoryDeliveryStatus,
+    PendingQuestionRecord,
+    PendingQuestionStatus,
+    assemble_memory_context,
+)
+from backend.app.modules.m12_checkpoint3.teaching_plan import (
+    ActivityStatus,
+    PersistentTeachingPlan,
+    build_initial_teaching_plan,
+    render_active_plan_window,
+    resume_suspended_activity,
+    suspend_active_for_branch,
+    update_plan_from_turn,
+)
 
 
 class TeachingState(StrEnum):
@@ -72,6 +90,7 @@ class CompiledTeachingStep(BaseModel):
     objective: str
     instruction: str
     required_action: str
+    visible_target_description: str = ""
     reference_evidence: list[str] = Field(default_factory=list)
     expected_pre_state: str
     expected_post_state: str
@@ -100,7 +119,9 @@ class CompiledLessonContext(BaseModel):
     current_step_id: str
     ordered_teaching_steps: list[CompiledTeachingStep] = Field(default_factory=list)
     preferred_teaching_language: str
-    language_config: LanguageConfig = Field(default_factory=resolve_language_config)
+    language_config: LanguageConfig = Field(
+        default_factory=lambda: resolve_language_config("en-IN")
+    )
     learner_proficiency: str
     source_knowledge_unit_ids: list[str] = Field(default_factory=list)
     source_graph_node_ids: list[str] = Field(default_factory=list)
@@ -144,18 +165,99 @@ class TeachingSession(BaseModel):
     connection_stage: ConnectionStage = ConnectionStage.SESSION_BOUND
     context_acknowledged: bool = False
     companion_connected_at: float | None = None
+    tutor_instruction: str = ""
+    learner_speech: str = ""
     last_instruction: str = ""
     retry_count: int = 0
     learner_questions: list[str] = Field(default_factory=list)
     conversation_history: list[dict[str, str]] = Field(default_factory=list)
     recent_observed_actions: list[str] = Field(default_factory=list)
+    conversation_events: list[ConversationEvent] = Field(default_factory=list)
+    pending_questions: list[PendingQuestionRecord] = Field(default_factory=list)
+    concept_memory: dict[str, ConceptEvidenceRecord] = Field(default_factory=dict)
+    seen_event_ids: list[str] = Field(default_factory=list)
     competency_assessments: dict[str, CompetencyAssessment] = Field(default_factory=dict)
     state_version: int = 1
+    accepted_turns: dict[str, int] = Field(default_factory=dict)
+    last_applied_turn: int = 0
     last_turn_seq: int = 0
     last_pedagogical_action: str = PedagogicalAction.INTRODUCE_TOPIC.value
     last_learner_intent: str = LearnerIntent.UNKNOWN.value
     last_decision_rationale: str = ""
+    suspended_objective_id: str | None = None
+    teaching_plan: PersistentTeachingPlan | None = None
     session_status: str = "ACTIVE"
+
+
+def detect_stale_instruction_conflict(
+    instruction_text: str,
+    visible_labels: list[str] | None,
+) -> list[str]:
+    """
+    Input:
+        instruction_text (str): Cached curriculum instruction or prior explanation text.
+        visible_labels (list[str] | None): Current live screen/camera OCR labels.
+
+    Processing:
+        1. Extract mid-sentence capitalized English UI-label candidates (len >= 4).
+        2. Ignore common non-UI words and compare case-insensitively against live labels.
+
+    Output:
+        list[str]: Capitalized terms absent from live visible labels (empty if consistent).
+
+    Edge Cases Considered:
+        - Skill-agnostic: zero hardcoded app or tab names.
+        - Returns `[]` safely when `visible_labels` is empty or unavailable.
+    """
+    if not instruction_text or not visible_labels:
+        return []
+    vis_norm = {" ".join(v.lower().split()) for v in visible_labels if v and v.strip()}
+    if not vis_norm:
+        return []
+    ignore = {
+        "ribbon",
+        "window",
+        "screen",
+        "menu",
+        "toolbar",
+        "panel",
+        "button",
+        "click",
+        "open",
+        "select",
+        "next",
+        "step",
+        "look",
+        "check",
+        "excel",
+        "powerpoint",
+        "word",
+        "code",
+        "sheet",
+        "file",
+        "page",
+        "table",
+        "chart",
+        "form",
+        "text",
+        "note",
+        "help",
+        "task",
+        "lesson",
+        "module",
+        "start",
+    }
+    conflicts: list[str] = []
+    seen: set[str] = set()
+    for match in re.finditer(r"(?<!^)(?<!\.\s)\b([A-Z][a-z]{3,18})\b", instruction_text):
+        word = match.group(1)
+        low = word.lower()
+        if low in ignore or low in seen:
+            continue
+        seen.add(low)
+        if not any(low == v or low in v.split() for v in vis_norm):
+            conflicts.append(word)
+    return conflicts[:4]
 
 
 def _extract_json_list(raw_text: str) -> list[dict[str, Any]] | None:
@@ -191,96 +293,28 @@ def _extract_json_list(raw_text: str) -> list[dict[str, Any]] | None:
     return None
 
 
-def _build_fallback_steps(
-    lesson: LessonSpec,
-    teaching_mode: str,
-    language: str,
-) -> list[CompiledTeachingStep]:
-    """
-    Input:
-        lesson (LessonSpec): Selected curriculum lesson specification.
-        teaching_mode (str): Active modality (`SCREEN_INTERACTIVE`, `CAMERA_INTERACTIVE`, etc.).
-        language (str): Preferred language code (`hi`, `en`, etc.).
+_RETRY_SPEECH_BY_LANGUAGE = {
+    "hi-IN": "स्क्रीन पर दिया गया कदम फिर से करें और बताएं कि अब क्या दिखाई दे रहा है।",
+    "gu-IN": "સ્ક્રીન પર આપેલું પગલું ફરી કરો અને હવે શું દેખાય છે તે જણાવો.",
+    "mr-IN": "स्क्रीनवर दिलेली पायरी पुन्हा करा आणि आता काय दिसत आहे ते सांगा.",
+    "bn-IN": "স্ক্রিনে দেওয়া ধাপটি আবার করুন এবং এখন কী দেখা যাচ্ছে তা বলুন।",
+    "ta-IN": "திரையில் கொடுக்கப்பட்ட படியை மீண்டும் செய்து, இப்போது என்ன தெரிகிறது என்று சொல்லுங்கள்.",
+    "te-IN": "స్క్రీన్‌పై ఇచ్చిన దశను మళ్లీ చేసి, ఇప్పుడు ఏమి కనిపిస్తుందో చెప్పండి.",
+    "kn-IN": "ಪರದೆಯಲ್ಲಿರುವ ಹಂತವನ್ನು ಮತ್ತೆ ಮಾಡಿ, ಈಗ ಏನು ಕಾಣುತ್ತಿದೆ ಎಂದು ಹೇಳಿ.",
+    "ml-IN": "സ്ക്രീനിലെ ഘട്ടം വീണ്ടും ചെയ്ത് ഇപ്പോൾ എന്താണ് കാണുന്നതെന്ന് പറയൂ.",
+    "pa-IN": "ਸਕਰੀਨ ਉੱਤੇ ਦਿੱਤਾ ਕਦਮ ਦੁਬਾਰਾ ਕਰੋ ਅਤੇ ਦੱਸੋ ਕਿ ਹੁਣ ਕੀ ਦਿਖ ਰਿਹਾ ਹੈ।",
+    "od-IN": "ସ୍କ୍ରିନ୍‌ରେ ଦିଆଯାଇଥିବା ପଦକ୍ଷେପଟି ପୁଣି କରନ୍ତୁ ଏବଂ ବର୍ତ୍ତମାନ କଣ ଦେଖାଯାଉଛି କୁହନ୍ତୁ।",
+}
 
-    Processing:
-        1. Derive 3 ordered actionable steps directly from the lesson title, objective,
-           and practical tasks (zero hardcoded skill scripts).
 
-    Output:
-        list[CompiledTeachingStep]: Minimal 3-step ordered fallback plan.
-
-    Edge Cases Considered:
-        - Works for any arbitrary skill even if the LLM call fails or times out.
-    """
-    perc = (
-        ["gemma4_screen", "winocr", "box_snapper"]
-        if teaching_mode == "SCREEN_INTERACTIVE"
-        else (
-            ["camera_opencv", "contour_analysis", "gemma4_on_demand"]
-            if teaching_mode == "CAMERA_INTERACTIVE"
-            else ["saaras_stt", "sarvam_llm", "bulbul_tts"]
-        )
+def _learner_retry_speech(language: str) -> str:
+    """Return a learner-facing retry sentence, never an internal verification instruction."""
+    code = resolve_language_config(language).teaching_language
+    return _RETRY_SPEECH_BY_LANGUAGE.get(
+        code,
+        "Please try the visible step on screen again and tell me what you see.",
     )
-    prefix = f"{lesson.lesson_id}_s"
-    is_hi = language.lower().startswith("hi")
-    steps_raw = [
-        (
-            f"Prepare workspace for {lesson.title}",
-            (
-                f"आइए '{lesson.title}' शुरू करते हैं। पहले सही स्क्रीन/वर्कस्पेस तैयार करें।"
-                if is_hi
-                else f"Let's begin '{lesson.title}'. Open and prepare your workspace first."
-            ),
-            f"Open workspace needed for {lesson.title}",
-            "Workspace closed or unready",
-            f"Workspace ready for {lesson.title}",
-        ),
-        (
-            f"Perform core action: {lesson.learning_objective}",
-            (
-                f"अब मुख्य कदम करें: {lesson.learning_objective}।"
-                if is_hi
-                else f"Now perform the core action: {lesson.learning_objective}."
-            ),
-            lesson.learning_objective,
-            f"Workspace ready for {lesson.title}",
-            f"Initial result visible for {lesson.title}",
-        ),
-        (
-            f"Check and verify result of {lesson.title}",
-            (
-                "बढ़िया! अब अपना काम स्क्रीन/कैमरे पर दिखाएँ ताकि मैं जाँच सकूँ।"
-                if is_hi
-                else "Great! Show your result so we can inspect and verify it."
-            ),
-            f"Verify completed outcome for {lesson.title}",
-            f"Initial result visible for {lesson.title}",
-            f"Verified completion of {lesson.title}",
-        ),
-    ]
-    out: list[CompiledTeachingStep] = []
-    for i, (obj, inst, act, pre, post) in enumerate(steps_raw):
-        sid = f"{prefix}{i + 1}"
-        out.append(
-            CompiledTeachingStep(
-                step_id=sid,
-                step_index=i + 1,
-                objective=obj,
-                instruction=inst,
-                required_action=act,
-                reference_evidence=lesson.source_candidate_ids[:2],
-                expected_pre_state=pre,
-                expected_post_state=post,
-                observable_completion_conditions=[post],
-                perception_capabilities=perc,
-                verification_strategy="GUIDED_OBSERVATION",
-                corrective_guidance=(
-                    f"Re-check {obj} and compare with the target outcome."
-                ),
-                next_step_id=f"{prefix}{i + 2}" if i + 1 < len(steps_raw) else None,
-            )
-        )
-    return out
+
 
 
 async def generate_teaching_steps_llm(
@@ -290,6 +324,7 @@ async def generate_teaching_steps_llm(
     teaching_mode: str,
     language: str,
     proficiency: str,
+    current_screen_context: str = "",
 ) -> tuple[list[CompiledTeachingStep], list[str]]:
     """
     Input:
@@ -299,12 +334,13 @@ async def generate_teaching_steps_llm(
         teaching_mode (str): Selected delivery modality.
         language (str): Learner preferred teaching language (`hi`, `en`, etc.).
         proficiency (str): Learner proficiency level.
+        current_screen_context (str): Optional current screen description supplied at session start.
 
     Processing:
-        1. Call existing Sarvam text LLM to synthesize 3–5 concrete, ordered, actionable
+        1. Call existing Sarvam text LLM to synthesize concrete, ordered, actionable
            teaching steps strictly grounded in the lesson objective and acquired evidence.
         2. Validate JSON into `CompiledTeachingStep` objects and link `next_step_id`.
-        3. Fall back cleanly to `_build_fallback_steps()` if credentials or JSON fail.
+        3. Surface generation failures to the learner instead of inventing generic steps.
 
     Output:
         tuple[list[CompiledTeachingStep], list[str]]: `(steps, limitations)`.
@@ -316,13 +352,12 @@ async def generate_teaching_steps_llm(
     limitations: list[str] = []
     api_key = os.getenv("SARVAM_API_KEY", "").strip()
     if not api_key:
-        limitations.append("SARVAM_API_KEY missing; used lesson-derived fallback steps.")
-        return _build_fallback_steps(lesson, teaching_mode, language), limitations
+        raise ValueError("Lesson generation is unavailable: model credentials are missing.")
 
     lang_cfg = resolve_language_config(language)
     lang_label = build_language_prompt_instruction(lang_cfg)
     sys_prompt = (
-        "Generate 2 to 5 concise, ordered learning objectives / practical steps SPECIFIC to "
+        "Generate 2 to 3 concise, ordered learning objectives / practical steps SPECIFIC to "
         "this exact lesson_title as a STRICT JSON array (no markdown, no extra text). "
         "Choose the number of steps naturally based on objective complexity — do NOT force "
         "a fixed count. These are adaptive teaching guidelines, NOT a rigid script. "
@@ -330,10 +365,11 @@ async def generate_teaching_steps_llm(
         "introducing yourself as the learner's HunarVerse AI tutor, naming the skill and "
         "lesson we are about to learn, and gently starting the lesson — do NOT jump straight "
         "to clicking a ribbon tab or button before greeting. "
-        "CRITICAL: Do NOT waste steps telling the learner to open the application or create "
-        "a blank presentation/document when lesson_title is about a specific feature like "
-        "'slide design', 'text and image insertion', 'formatting', or 'animations'. "
+        "Do not add a generic workspace setup step unless the selected lesson requires it. "
+        "Every step must have a concrete, observable completion condition that can be "
+        "checked from the learner's answer or the current screen. "
         "Each item MUST contain: objective (str), instruction (1 short spoken sentence), "
+        "visible_target_description (str describing the visible target by meaning and region), "
         "required_action (str), expected_pre_state (str), expected_post_state (str), "
         "observable_completion_conditions (list[str]), corrective_guidance (str). "
         f"{lang_label}"
@@ -347,6 +383,7 @@ async def generate_teaching_steps_llm(
             "teaching_mode": teaching_mode,
             "instruction_language": lang_label,
             "educational_context": educational_context[:900],
+            "current_screen_context": current_screen_context[:1600],
         },
         ensure_ascii=False,
     )
@@ -386,7 +423,7 @@ async def generate_teaching_steps_llm(
                         {"role": "user", "content": user_prompt},
                     ],
                     "temperature": 0.2,
-                    "max_tokens": 1100,
+                    "max_tokens": 2400,
                 },
             )
             resp.raise_for_status()
@@ -397,46 +434,137 @@ async def generate_teaching_steps_llm(
         if not items:
             print(f"[STEP GEN] Invalid JSON from LLM (len={len(raw)}): {raw[:240]}", flush=True)
     except Exception as exc:
-        print(f"[STEP GEN] LLM call failed: {exc}", flush=True)
-        limitations.append(f"Step generation LLM failed ({exc}); used fallback steps.")
-        return _build_fallback_steps(lesson, teaching_mode, language), limitations
+        import traceback
+        traceback.print_exc()
+        raise ValueError(f"Lesson generation failed ({type(exc).__name__}).") from exc
 
     if not items:
-        limitations.append("Step generation LLM returned invalid JSON; used fallback steps.")
-        return _build_fallback_steps(lesson, teaching_mode, language), limitations
+        raise ValueError("Lesson generation returned incomplete JSON. Please try again.")
 
-    steps: list[CompiledTeachingStep] = []
-    prefix = f"{lesson.lesson_id}_s"
-    for idx, it in enumerate(items[:5]):
-        sid = f"{prefix}{idx + 1}"
-        post = str(it.get("expected_post_state") or "Expected action visible").strip()
-        conds = [
-            str(x).strip()
-            for x in (it.get("observable_completion_conditions") or [])
-            if str(x).strip()
-        ] or [post]
-        steps.append(
-            CompiledTeachingStep(
-                step_id=sid,
-                step_index=idx + 1,
-                objective=str(it.get("objective") or f"Step {idx + 1}").strip(),
-                instruction=str(it.get("instruction") or post).strip(),
-                required_action=str(it.get("required_action") or post).strip(),
-                reference_evidence=lesson.source_candidate_ids[:2],
-                expected_pre_state=str(it.get("expected_pre_state") or "Previous step").strip(),
-                expected_post_state=post,
-                observable_completion_conditions=conds,
-                perception_capabilities=perc,
-                verification_strategy=verif,
-                corrective_guidance=str(
-                    it.get("corrective_guidance") or f"Retry step {idx + 1}."
-                ).strip(),
-                next_step_id=None,
+    def items_to_steps(raw_items: list[dict[str, Any]]) -> list[CompiledTeachingStep]:
+        steps: list[CompiledTeachingStep] = []
+        prefix = f"{lesson.lesson_id}_s"
+        for idx, it in enumerate(raw_items[:5]):
+            sid = f"{prefix}{idx + 1}"
+            required = (
+                "objective", "instruction", "required_action", "visible_target_description",
+                "expected_pre_state", "expected_post_state", "observable_completion_conditions",
             )
+            if any(not it.get(field) for field in required):
+                raise ValueError(f"Generated step {idx + 1} lacks a checkable field.")
+            post = str(it["expected_post_state"]).strip()
+            conds = [
+                str(x).strip()
+                for x in (it.get("observable_completion_conditions") or [])
+                if str(x).strip()
+            ]
+            if not conds:
+                raise ValueError(f"Generated step {idx + 1} has no completion criterion.")
+            steps.append(
+                CompiledTeachingStep(
+                    step_id=sid,
+                    step_index=idx + 1,
+                    objective=str(it["objective"]).strip(),
+                    instruction=str(it["instruction"]).strip(),
+                    required_action=str(it["required_action"]).strip(),
+                    visible_target_description=str(it["visible_target_description"]).strip(),
+                    reference_evidence=lesson.source_candidate_ids[:2],
+                    expected_pre_state=str(it["expected_pre_state"]).strip(),
+                    expected_post_state=post,
+                    observable_completion_conditions=conds,
+                    perception_capabilities=perc,
+                    verification_strategy=verif,
+                    corrective_guidance=str(
+                        it.get("corrective_guidance") or _learner_retry_speech(language)
+                    ).strip(),
+                    next_step_id=None,
+                )
+            )
+        for idx in range(len(steps) - 1):
+            steps[idx].next_step_id = steps[idx + 1].step_id
+        return steps
+
+    steps = items_to_steps(items)
+    invalid = _steps_outside_lesson_competency(steps, target_skill, lesson, educational_context)
+    if invalid:
+        limitations.append(f"Regenerating {len(invalid)} step(s) outside selected lesson competency.")
+        repair_prompt = (
+            f"{user_prompt}\n\nThe previous step indexes {invalid} did not fit the selected lesson competency. "
+            "Regenerate the complete JSON array. Every objective, action, and expected result must "
+            "teach only the selected lesson title and learning objective; do not introduce an unrelated skill."
         )
-    for idx in range(len(steps) - 1):
-        steps[idx].next_step_id = steps[idx + 1].step_id
+        try:
+            async with httpx.AsyncClient(timeout=18.0) as client:
+                repair_resp = await client.post(
+                    f"{base_url}/chat/completions",
+                    headers={
+                        "api-subscription-key": api_key,
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": model,
+                        "messages": [
+                            {"role": "system", "content": sys_prompt},
+                            {"role": "user", "content": repair_prompt},
+                        ],
+                        "temperature": 0.1,
+                        "max_tokens": 2400,
+                    },
+                )
+                repair_resp.raise_for_status()
+            repaired_choices = repair_resp.json().get("choices") or []
+            repaired_raw = str((repaired_choices[0].get("message") or {}).get("content") or "").strip() if repaired_choices else ""
+            repaired_items = _extract_json_list(repaired_raw)
+            if not repaired_items:
+                raise ValueError("Regenerated lesson JSON is incomplete.")
+            repaired_steps = items_to_steps(repaired_items)
+            still_invalid = _steps_outside_lesson_competency(
+                repaired_steps, target_skill, lesson, educational_context
+            )
+            if repaired_steps and not still_invalid:
+                steps = repaired_steps
+                print("[STEP GEN] competency validation passed after regeneration", flush=True)
+            else:
+                raise ValueError("Regenerated steps do not match the selected lesson.")
+        except Exception as exc:
+            import traceback
+            traceback.print_exc()
+            raise ValueError(f"Could not generate checkable steps ({type(exc).__name__}).") from exc
+
     return steps, limitations
+
+
+def _steps_outside_lesson_competency(
+    steps: list[CompiledTeachingStep],
+    target_skill: str,
+    lesson: LessonSpec,
+    educational_context: str,
+) -> list[int]:
+    """Return 1-based step indexes with no content overlap with the selected lesson scope."""
+    import re
+
+    scope = " ".join(
+        [target_skill, lesson.title, lesson.learning_objective, educational_context]
+    ).casefold()
+    scope_terms = {
+        token for token in re.findall(r"[\w]+", scope, flags=re.UNICODE) if len(token) >= 4
+    }
+    if not scope_terms:
+        return []
+    invalid: list[int] = []
+    for step in steps:
+        text = " ".join(
+            [
+                step.objective,
+                step.required_action,
+                step.visible_target_description,
+                step.expected_post_state,
+            ]
+        ).casefold()
+        step_terms = {token for token in re.findall(r"[\w]+", text, flags=re.UNICODE) if len(token) >= 4}
+        if not step_terms.intersection(scope_terms):
+            invalid.append(step.step_index)
+    return invalid
 
 
 def _find_lesson(
@@ -463,9 +591,7 @@ def _find_lesson(
     raise KeyError(f"Lesson '{lesson_id}' not found in curriculum '{plan.curriculum_id}'.")
 
 
-def _extract_educational_context(
-    plan: PersonalizedCurriculumPlan, lesson: LessonSpec
-) -> str:
+def _extract_educational_context(plan: PersonalizedCurriculumPlan, lesson: LessonSpec) -> str:
     """
     Input:
         plan (PersonalizedCurriculumPlan): Curriculum containing evaluations and evidence.
@@ -499,6 +625,7 @@ async def compile_lesson_context(
     teaching_mode: str,
     preferred_language: str,
     proficiency: str,
+    current_screen_context: str = "",
     graph_node_ids: list[str] | None = None,
 ) -> CompiledLessonContext:
     """
@@ -531,6 +658,7 @@ async def compile_lesson_context(
         teaching_mode=teaching_mode,
         language=preferred_language,
         proficiency=proficiency,
+        current_screen_context=current_screen_context,
     )
     comp_ids = set(les.target_competency_ids)
     mistakes: list[str] = []
@@ -542,9 +670,7 @@ async def compile_lesson_context(
     verif_ready = (
         "VERIFICATION_READY"
         if (
-            has_acquired
-            and steps
-            and teaching_mode in {"SCREEN_INTERACTIVE", "CAMERA_INTERACTIVE"}
+            has_acquired and steps and teaching_mode in {"SCREEN_INTERACTIVE", "CAMERA_INTERACTIVE"}
         )
         else ("PARTIALLY_VERIFIABLE" if steps else "GUIDANCE_ONLY")
     )
@@ -564,9 +690,7 @@ async def compile_lesson_context(
         "OCR_AND_VISION_STATE_CHECK"
         if teaching_mode == "SCREEN_INTERACTIVE"
         else (
-            "AMVE_PHYSICAL_VERIFICATION"
-            if teaching_mode == "CAMERA_INTERACTIVE"
-            else "GUIDED_ONLY"
+            "AMVE_PHYSICAL_VERIFICATION" if teaching_mode == "CAMERA_INTERACTIVE" else "GUIDED_ONLY"
         )
     )
 
@@ -725,7 +849,10 @@ class TeachingSessionManager:
             compiled_lesson_context=ctx,
             current_teaching_state=TeachingState.INITIALIZING,
             connection_stage=ConnectionStage.SESSION_BOUND,
+            tutor_instruction=first_step.instruction,
+            learner_speech=first_step.instruction,
             last_instruction=first_step.instruction,
+            teaching_plan=build_initial_teaching_plan(sid, ctx),
         )
         self._sessions[sid] = sess
         self._latest_session_id = sid
@@ -790,7 +917,8 @@ class TeachingSessionManager:
             if not secrets.compare_digest(binding_token, sess.binding_token):
                 raise PermissionError("Invalid session binding token.")
         sess.companion_connected_at = time.time()
-        sess.connection_stage = ConnectionStage.SESSION_BOUND
+        if not sess.context_acknowledged:
+            sess.connection_stage = ConnectionStage.SESSION_BOUND
         return sess
 
     def acknowledge_context(self, session_id: str) -> TeachingSession:
@@ -863,16 +991,21 @@ class TeachingSessionManager:
             sess.current_step_id = cur.next_step_id
             sess.compiled_lesson_context.current_step_id = cur.next_step_id
             nxt = self.get_current_step(session_id)
+            sess.tutor_instruction = nxt.instruction
+            sess.learner_speech = nxt.instruction
             sess.last_instruction = nxt.instruction
             sess.current_teaching_state = TeachingState.WAITING_FOR_ACTION
         else:
             sess.current_teaching_state = TeachingState.LESSON_COMPLETED
             sess.session_status = "COMPLETED"
-            sess.last_instruction = (
+            completion_speech = (
                 "शाबाश! आपने यह पूरा लेसन पूरा कर लिया।"
                 if sess.compiled_lesson_context.preferred_teaching_language.startswith("hi")
                 else "Well done! You completed all steps in this lesson."
             )
+            sess.tutor_instruction = "Lesson completed."
+            sess.learner_speech = completion_speech
+            sess.last_instruction = completion_speech
         return sess
 
     def record_correction(self, session_id: str, feedback: str) -> TeachingSession:
@@ -894,7 +1027,15 @@ class TeachingSessionManager:
         if sess is None:
             raise KeyError(f"Teaching session '{session_id}' not found.")
         sess.retry_count += 1
-        sess.last_instruction = feedback
+        sess.tutor_instruction = "Explain the current step again after the learner's unsuccessful attempt."
+        cur = self.get_current_step(session_id)
+        learner_feedback = (feedback or "").strip()
+        if not learner_feedback or learner_feedback == cur.corrective_guidance:
+            learner_feedback = _learner_retry_speech(
+                sess.compiled_lesson_context.preferred_teaching_language
+            )
+        sess.learner_speech = learner_feedback
+        sess.last_instruction = learner_feedback
         sess.current_teaching_state = TeachingState.WAITING_FOR_RETRY
         return sess
 
@@ -960,6 +1101,12 @@ class TeachingSessionManager:
         learner_text: str,
         tutor_reply: str,
         observed_summary: str | None = None,
+        event_id: str | None = None,
+        delivery_status: MemoryDeliveryStatus = MemoryDeliveryStatus.TRANSMITTED,
+        turn_seq: int = 0,
+        answers_pending: bool = True,
+        resolved_answer: bool = False,
+        question_text: str = "",
     ) -> None:
         """
         Input:
@@ -967,30 +1114,182 @@ class TeachingSessionManager:
             learner_text (str): Learner's spoken or typed utterance.
             tutor_reply (str): Tutor's grounded response.
             observed_summary (str | None): Optional compact screen/camera observation note.
+            event_id (str | None): Optional idempotent event key preventing duplicate writes.
+            delivery_status (MemoryDeliveryStatus): Delivery state of tutor response.
+            turn_seq (int): Monotonic turn sequence number.
 
         Processing:
-            1. Append the turn to a bounded rolling history (last 6 turns).
-            2. Record learner questions and observed actions for adaptive follow-ups.
+            1. Deduplicate via `seen_event_ids` when `event_id` is supplied.
+            2. Append full untruncated `ConversationEvent` records to structured memory.
+            3. Track unresolved `PendingQuestionRecord` entries independent of runtime state.
+            4. Mark current objective concept as `EXPLAINED` (never `UNDERSTOOD`/`VERIFIED`).
 
         Output:
             None.
 
         Edge Cases Considered:
             - Safely no-ops if `session_id` is not an active teaching session.
+            - Preserves backward-compatible `conversation_history` rolling buffer.
         """
         sess = self._sessions.get(session_id)
         if sess is None:
             return
-        if learner_text.strip():
-            sess.learner_questions.append(learner_text.strip())
-            sess.learner_questions = sess.learner_questions[-8:]
-        sess.conversation_history.append(
-            {"learner": learner_text.strip()[:220], "tutor": tutor_reply.strip()[:260]}
+        clean_l = learner_text.strip()
+        clean_t = tutor_reply.strip()
+        base_id = event_id or f"{session_id}:t{turn_seq or (len(sess.conversation_events) + 1)}"
+        if event_id and event_id in sess.seen_event_ids:
+            return
+        if event_id:
+            sess.seen_event_ids.append(event_id)
+            sess.seen_event_ids = sess.seen_event_ids[-120:]
+
+        cur_step = self.get_current_step(session_id)
+        ctx = sess.compiled_lesson_context
+        seq = turn_seq or sess.last_turn_seq
+        learner_recorded = turn_seq and any(
+            ev.role == "learner" and ev.turn_seq == turn_seq for ev in sess.conversation_events
         )
-        sess.conversation_history = sess.conversation_history[-6:]
+        if clean_l and not learner_recorded:
+            sess.learner_questions.append(clean_l)
+            sess.learner_questions = sess.learner_questions[-12:]
+            sess.conversation_events.append(
+                ConversationEvent(
+                    event_id=f"{base_id}:L",
+                    session_id=session_id,
+                    learner_id=sess.learner_id,
+                    target_skill=ctx.target_skill,
+                    turn_seq=seq,
+                    role="learner",
+                    text=clean_l,
+                    delivery_status=MemoryDeliveryStatus.PLAYBACK_COMPLETED,
+                    objective_id=cur_step.step_id,
+                    observed_summary=observed_summary.strip() if observed_summary else None,
+                )
+            )
+        if clean_l:
+            # Attach learner answer to latest open pending question without wiping it
+            for pq in reversed(sess.pending_questions) if answers_pending else ():
+                if pq.status in {
+                    PendingQuestionStatus.OPEN,
+                    PendingQuestionStatus.PARTIALLY_ANSWERED,
+                    PendingQuestionStatus.CLARIFIED,
+                }:
+                    pq.learner_answers.append(clean_l)
+                    pq.learner_answers = pq.learner_answers[-4:]
+                    if resolved_answer:
+                        pq.status = PendingQuestionStatus.RESOLVED
+                        pq.resolved_at = time.time()
+                    elif pq.status == PendingQuestionStatus.OPEN:
+                        pq.status = PendingQuestionStatus.PARTIALLY_ANSWERED
+                    break
+        if clean_t:
+            sess.conversation_events.append(
+                ConversationEvent(
+                    event_id=f"{base_id}:T",
+                    session_id=session_id,
+                    learner_id=sess.learner_id,
+                    target_skill=ctx.target_skill,
+                    turn_seq=seq,
+                    role="tutor",
+                    text=clean_t,
+                    delivery_status=delivery_status,
+                    objective_id=cur_step.step_id,
+                    observed_summary=observed_summary.strip() if observed_summary else None,
+                )
+            )
+            if question_text or "?" in clean_t[-160:]:
+                q_id = f"{base_id}:question"
+                sess.pending_questions.append(
+                    PendingQuestionRecord(
+                        question_id=q_id,
+                        objective_id=cur_step.step_id,
+                        question_text=question_text or clean_t,
+                        status=PendingQuestionStatus.OPEN,
+                    )
+                )
+                sess.pending_questions = sess.pending_questions[-12:]
+            c_key = cur_step.step_id
+            if c_key not in sess.concept_memory:
+                sess.concept_memory[c_key] = ConceptEvidenceRecord(
+                    concept_key=c_key,
+                    objective_id=cur_step.step_id,
+                    state=ConceptMemoryState.EXPLAINED,
+                )
+        sess.conversation_events = sess.conversation_events[-60:]
+        sess.conversation_history.append({"learner": clean_l, "tutor": clean_t})
+        sess.conversation_history = sess.conversation_history[-8:]
         if observed_summary and observed_summary.strip():
-            sess.recent_observed_actions.append(observed_summary.strip()[:160])
-            sess.recent_observed_actions = sess.recent_observed_actions[-5:]
+            sess.recent_observed_actions.append(observed_summary.strip())
+            sess.recent_observed_actions = sess.recent_observed_actions[-8:]
+
+    def mark_delivery_status(
+        self,
+        session_id: str,
+        status: MemoryDeliveryStatus,
+        event_id: str | None = None,
+    ) -> bool:
+        """
+        Input:
+            session_id (str): Active teaching session ID.
+            status (MemoryDeliveryStatus): Updated playback acknowledgement state.
+            event_id (str | None): Optional specific tutor event ID; defaults to latest tutor event.
+
+        Processing:
+            1. Locate matching tutor `ConversationEvent` and update `delivery_status`.
+
+        Output:
+            bool: `True` if updated; `False` if session or matching tutor event was not found.
+
+        Edge Cases Considered:
+            - Safe no-op for freeform sessions not managed by `TeachingSessionManager`.
+        """
+        sess = self._sessions.get(session_id)
+        if sess is None:
+            return False
+        for ev in reversed(sess.conversation_events):
+            if ev.role != "tutor":
+                continue
+            if event_id is None or ev.event_id == event_id:
+                ev.delivery_status = status
+                return True
+        return False
+
+    def restore_session_from_dict(self, data: dict[str, Any]) -> TeachingSession:
+        """
+        Input:
+            data (dict[str, Any]): Serialized session snapshot loaded from durable storage.
+
+        Processing:
+            1. Validate into `TeachingSession` and register in active working memory.
+
+        Output:
+            TeachingSession: Restored authoritative teaching session.
+
+        Edge Cases Considered:
+            - Never overwrites a strictly newer in-memory `state_version`.
+        """
+        restored = TeachingSession.model_validate(data)
+        if restored.teaching_plan is None:
+            plan = build_initial_teaching_plan(
+                restored.session_id, restored.compiled_lesson_context
+            )
+            for activity in plan.activities:
+                if activity.step_id in restored.completed_steps:
+                    activity.status = ActivityStatus.SKIPPED
+            plan.active_activity_id = next(
+                (
+                    a.activity_id
+                    for a in plan.activities
+                    if a.step_id == restored.current_step_id and a.status == ActivityStatus.PLANNED
+                ),
+                None,
+            )
+            restored.teaching_plan = plan
+        existing = self._sessions.get(restored.session_id)
+        if existing is not None and existing.state_version > restored.state_version:
+            return existing
+        self._sessions[restored.session_id] = restored
+        return restored
 
     def get_or_create_assessment(
         self, session_id: str, step: CompiledTeachingStep | None = None
@@ -1020,7 +1319,9 @@ class TeachingSessionManager:
             sess.competency_assessments[target.step_id] = existing
         return existing
 
-    def allocate_turn_seq(self, session_id: str) -> int:
+    def allocate_turn_seq(
+        self, session_id: str, client_turn_id: str = "", transcript: str = ""
+    ) -> int:
         """
         Input:
             session_id (str): Active teaching session ID.
@@ -1037,7 +1338,17 @@ class TeachingSessionManager:
         sess = self._sessions.get(session_id)
         if sess is None:
             return 0
+        if client_turn_id and client_turn_id in sess.accepted_turns:
+            return sess.accepted_turns[client_turn_id]
         sess.last_turn_seq += 1
+        if client_turn_id:
+            sess.accepted_turns[client_turn_id] = sess.last_turn_seq
+            if len(sess.accepted_turns) > 120:
+                del sess.accepted_turns[next(iter(sess.accepted_turns))]
+        if transcript:
+            self.record_conversation_turn(
+                session_id, transcript, "", turn_seq=sess.last_turn_seq, answers_pending=False
+            )
         return sess.last_turn_seq
 
     def apply_pedagogical_decision(
@@ -1047,6 +1358,7 @@ class TeachingSessionManager:
         learner_text: str,
         observed_summary: str | None = None,
         turn_seq: int | None = None,
+        screen_evidence_current: bool = False,
     ) -> tuple[TeachingSession | None, bool]:
         """
         Input:
@@ -1076,18 +1388,47 @@ class TeachingSessionManager:
         sess = self._sessions.get(session_id)
         if sess is None:
             return None, False
+        if turn_seq and turn_seq == sess.last_applied_turn:
+            return sess, False
         if turn_seq is not None and turn_seq < sess.last_turn_seq:
+            # Suppress stale state mutation/response, but NEVER discard learner evidence!
+            if learner_text and learner_text.strip():
+                self.record_conversation_turn(
+                    session_id=session_id,
+                    learner_text=learner_text.strip(),
+                    tutor_reply="",
+                    turn_seq=turn_seq,
+                    event_id=f"{session_id}:stale:{turn_seq}",
+                    answers_pending=False,
+                    observed_summary=observed_summary,
+                )
             print(
                 f"[PEDAGOGY STALE DROPPED] session_id={session_id} "
-                f"turn={turn_seq} < latest={sess.last_turn_seq}",
+                f"turn={turn_seq} < latest={sess.last_turn_seq} evidence_preserved=True",
                 flush=True,
             )
             return sess, False
 
         cur = self.get_current_step(session_id)
-        assess = self.get_or_create_assessment(session_id, cur)
+        target = next(
+            (
+                step
+                for step in sess.compiled_lesson_context.ordered_teaching_steps
+                if step.step_id == decision.target_concept
+            ),
+            cur,
+        )
+        if decision.target_concept not in {"", "CURRENT", target.step_id}:
+            decision = decision.model_copy(
+                update={"assessment_status": UnderstandingStatus.UNVERIFIABLE}
+            )
+        assess = self.get_or_create_assessment(session_id, target)
+        prior_status = assess.status
         prev_state = sess.current_teaching_state.value
         advanced = False
+
+        if turn_seq:
+            sess.last_applied_turn = turn_seq
 
         # Track learner intent & evidence without fabricating mastery
         if decision.intent in {
@@ -1114,9 +1455,78 @@ class TeachingSessionManager:
                     assess.conceptual_evidence.append(learner_text[:120])
             elif decision.assessment_status == UnderstandingStatus.NEEDS_REVISION:
                 assess.repeated_mistakes += 1
+            elif (
+                decision.assessment_status == UnderstandingStatus.UNDERSTOOD_WITH_ASSISTANCE
+                and decision.intent in {LearnerIntent.CONCEPTUAL_ANSWER, LearnerIntent.COMPLETION_REPORT}
+                and learner_text.strip()
+            ):
+                assess.conceptual_evidence.append(learner_text[:120])
+        if (
+            decision.intent == LearnerIntent.ALREADY_ANSWERED
+            and prior_status in {
+                UnderstandingStatus.INDEPENDENTLY_DEMONSTRATED,
+                UnderstandingStatus.UNDERSTOOD_WITH_ASSISTANCE,
+            }
+            and decision.assessment_status in {
+                UnderstandingStatus.NOT_ASSESSED,
+                UnderstandingStatus.UNVERIFIABLE,
+            }
+        ):
+            assess.status = prior_status
 
         # Record teaching strategy so remediation avoids repeating failed approaches
         act = decision.action
+        verification_actions = {
+            PedagogicalAction.VERIFY_UNDERSTANDING,
+            PedagogicalAction.ASK_CONCEPTUAL_QUESTION,
+            PedagogicalAction.ASK_CROSS_QUESTION,
+        }
+        if act in verification_actions:
+            assess.verification_attempts += 1
+        action_needs_screen = cur.verification_strategy in {
+            "OCR_AND_VISION_CHECK", "AMVE_CAMERA_CHECK"
+        }
+        screen_verified = (
+            screen_evidence_current
+            and bool(observed_summary)
+            and decision.screen_result == "VERIFIED"
+            and target.step_id == cur.step_id
+        )
+        if screen_verified:
+            assess.practical_evidence.append(observed_summary[:120])
+            assess.status = UnderstandingStatus.INDEPENDENTLY_DEMONSTRATED
+        evidenced_mastery = assess.status in {
+            UnderstandingStatus.INDEPENDENTLY_DEMONSTRATED,
+            UnderstandingStatus.UNDERSTOOD_WITH_ASSISTANCE,
+        }
+        explicit_skip = decision.intent == LearnerIntent.NEXT_TOPIC_REQUEST
+        advance_actions = {
+            PedagogicalAction.ADVANCE_OBJECTIVE,
+            PedagogicalAction.ADVANCE_LESSON,
+            PedagogicalAction.COMPLETE_SESSION,
+        }
+        hard_blocked_intents = {
+            LearnerIntent.CONFUSION, LearnerIntent.INCORRECT_ATTEMPT,
+            LearnerIntent.REPEAT_REQUEST, LearnerIntent.PAUSE_REQUEST,
+        }
+        answer_or_proposal = (
+            (act in verification_actions and decision.intent in {
+                LearnerIntent.CONCEPTUAL_ANSWER,
+                LearnerIntent.COMPLETION_REPORT,
+                LearnerIntent.ALREADY_ANSWERED,
+            })
+            or (assess.status == UnderstandingStatus.INDEPENDENTLY_DEMONSTRATED and decision.intent == LearnerIntent.CONCEPTUAL_ANSWER)
+            or act in advance_actions
+            or decision.advance_proposed
+            or screen_verified
+        )
+        should_advance = explicit_skip or (
+            target.step_id == cur.step_id
+            and decision.intent not in hard_blocked_intents
+            and evidenced_mastery
+            and answer_or_proposal
+            and (not action_needs_screen or screen_verified)
+        )
         if act in {
             PedagogicalAction.PROVIDE_HINT,
             PedagogicalAction.CORRECT_MISTAKE,
@@ -1132,6 +1542,20 @@ class TeachingSessionManager:
         if decision.intent == LearnerIntent.PAUSE_REQUEST:
             sess.current_teaching_state = TeachingState.PAUSED
             sess.session_status = "PAUSED"
+        elif should_advance:
+            if explicit_skip and (not evidenced_mastery or (action_needs_screen and not screen_verified)):
+                assess.status = UnderstandingStatus.UNVERIFIABLE
+            if cur.step_id in sess.concept_memory:
+                if assess.status == UnderstandingStatus.INDEPENDENTLY_DEMONSTRATED:
+                    sess.concept_memory[cur.step_id].state = ConceptMemoryState.VERIFIED
+                elif assess.status == UnderstandingStatus.UNDERSTOOD_WITH_ASSISTANCE:
+                    sess.concept_memory[cur.step_id].state = ConceptMemoryState.UNDERSTOOD
+            self.advance_step(session_id)
+            advanced = True
+        elif assess.verification_attempts >= 2 and act in verification_actions:
+            sess.current_teaching_state = TeachingState.REEXPLAINING
+            if PedagogicalAction.REEXPLAIN_DIFFERENTLY.value not in assess.strategies_tried:
+                assess.strategies_tried.append(PedagogicalAction.REEXPLAIN_DIFFERENTLY.value)
         elif act in {
             PedagogicalAction.ASK_CONCEPTUAL_QUESTION,
             PedagogicalAction.ASK_CROSS_QUESTION,
@@ -1154,47 +1578,131 @@ class TeachingSessionManager:
             PedagogicalAction.REVISIT_PREREQUISITE,
         }:
             sess.current_teaching_state = TeachingState.REEXPLAINING
-        elif act in {
-            PedagogicalAction.ADVANCE_OBJECTIVE,
-            PedagogicalAction.ADVANCE_LESSON,
-            PedagogicalAction.COMPLETE_SESSION,
-        }:
-            non_advancing_intents = {
-                LearnerIntent.SPONTANEOUS_QUESTION,
-                LearnerIntent.CLARIFICATION_REQUEST,
-                LearnerIntent.CONFUSION,
-                LearnerIntent.INCORRECT_ATTEMPT,
-                LearnerIntent.REPEAT_REQUEST,
-                LearnerIntent.PAUSE_REQUEST,
-            }
-            evidenced_mastery = assess.status in {
-                UnderstandingStatus.INDEPENDENTLY_DEMONSTRATED,
-                UnderstandingStatus.UNDERSTOOD_WITH_ASSISTANCE,
-            }
-            explicit_skip = decision.intent == LearnerIntent.NEXT_TOPIC_REQUEST
-            if decision.intent not in non_advancing_intents and (
-                evidenced_mastery or explicit_skip
-            ):
-                if explicit_skip and not evidenced_mastery:
-                    assess.status = UnderstandingStatus.UNVERIFIABLE
-                self.advance_step(session_id)
-                advanced = True
-            else:
-                # Stay on objective until real evidence exists!
-                sess.current_teaching_state = TeachingState.WAITING_FOR_LEARNER_ACTION
+        elif act in advance_actions:
+            sess.current_teaching_state = TeachingState.WAITING_FOR_LEARNER_ACTION
         else:
             sess.current_teaching_state = TeachingState.TEACHING
+
+        # Record concept-level evidence independently for THIS objective only
+        if target.step_id not in sess.concept_memory:
+            sess.concept_memory[target.step_id] = ConceptEvidenceRecord(
+                concept_key=target.step_id,
+                objective_id=target.step_id,
+                state=ConceptMemoryState.EXPLAINED,
+            )
+        if decision.assessment_status == UnderstandingStatus.INDEPENDENTLY_DEMONSTRATED:
+            sess.concept_memory[target.step_id].state = ConceptMemoryState.VERIFIED
+        elif (
+            decision.assessment_status == UnderstandingStatus.UNDERSTOOD_WITH_ASSISTANCE
+            and sess.concept_memory[target.step_id].state != ConceptMemoryState.VERIFIED
+        ):
+            sess.concept_memory[target.step_id].state = ConceptMemoryState.UNDERSTOOD
+        elif (
+            decision.intent
+            in {
+                LearnerIntent.CONCEPTUAL_ANSWER,
+                LearnerIntent.COMPLETION_REPORT,
+                LearnerIntent.INCORRECT_ATTEMPT,
+            }
+            and sess.concept_memory[target.step_id].state == ConceptMemoryState.EXPLAINED
+        ):
+            sess.concept_memory[target.step_id].state = ConceptMemoryState.ATTEMPTED
+
+        reply_text = (
+            " ".join(step.say for step in decision.steps if step.say) or decision.spoken_reply
+        )
+
+        # Module 28.1: Update persistent teaching plan without equating delivery with mastery
+        if sess.teaching_plan is None:
+            sess.teaching_plan = build_initial_teaching_plan(
+                session_id, sess.compiled_lesson_context
+            )
+        if decision.assessment_status == UnderstandingStatus.INDEPENDENTLY_DEMONSTRATED:
+            p_status = ActivityStatus.VERIFIED
+        elif decision.assessment_status == UnderstandingStatus.UNDERSTOOD_WITH_ASSISTANCE:
+            p_status = ActivityStatus.UNDERSTOOD
+        elif decision.intent == LearnerIntent.NEXT_TOPIC_REQUEST and advanced:
+            p_status = ActivityStatus.SKIPPED
+        elif decision.intent in {
+            LearnerIntent.CONCEPTUAL_ANSWER,
+            LearnerIntent.COMPLETION_REPORT,
+            LearnerIntent.INCORRECT_ATTEMPT,
+        }:
+            p_status = ActivityStatus.ATTEMPTED
+        else:
+            p_status = ActivityStatus.DELIVERED
+        plan = sess.teaching_plan
+        if target.step_id != cur.step_id and not advanced:
+            practice = next(
+                (
+                    activity
+                    for activity in plan.activities
+                    if activity.step_id == target.step_id
+                    and activity.kind.value in {"PRACTICAL_TASK", "WORKED_EXAMPLE"}
+                ),
+                None,
+            )
+            if practice:
+                practice.learner_evidence = (practice.learner_evidence + [learner_text])[-5:]
+                if p_status in {
+                    ActivityStatus.ATTEMPTED,
+                    ActivityStatus.UNDERSTOOD,
+                    ActivityStatus.VERIFIED,
+                }:
+                    practice.status = p_status
+                plan.version += 1
+        elif decision.intent == LearnerIntent.TOPIC_CHANGE and not advanced:
+            suspend_active_for_branch(plan)
+        else:
+            if plan.suspended_activity_id:
+                resume_suspended_activity(plan)
+            update_plan_from_turn(
+                sess.teaching_plan,
+                new_status=p_status,
+                learner_evidence=learner_text,
+                delivered_summary=reply_text,
+                allow_advance=(
+                    advanced
+                    or p_status
+                    in {
+                        ActivityStatus.DELIVERED,
+                        ActivityStatus.UNDERSTOOD,
+                        ActivityStatus.VERIFIED,
+                    }
+                ),
+            )
+
+        if advanced:
+            next_step = self.get_current_step(session_id)
+            sess.teaching_plan.active_activity_id = next(
+                (
+                    a.activity_id
+                    for a in sess.teaching_plan.activities
+                    if a.step_id == next_step.step_id and next_step.step_id != cur.step_id
+                ),
+                None,
+            )
 
         sess.last_pedagogical_action = act.value
         sess.last_learner_intent = decision.intent.value
         sess.last_decision_rationale = decision.rationale
-        if decision.spoken_reply:
+        if decision.spoken_reply and not advanced:
+            sess.tutor_instruction = cur.instruction
+            sess.learner_speech = decision.spoken_reply
             sess.last_instruction = decision.spoken_reply
         sess.state_version += 1
         self.record_conversation_turn(
             session_id=session_id,
             learner_text=learner_text,
-            tutor_reply=decision.spoken_reply,
+            tutor_reply=reply_text,
+            turn_seq=turn_seq or 0,
+            answers_pending=decision.intent
+            in {LearnerIntent.CONCEPTUAL_ANSWER, LearnerIntent.INCORRECT_ATTEMPT},
+            resolved_answer=decision.intent == LearnerIntent.CONCEPTUAL_ANSWER
+            and p_status in {ActivityStatus.UNDERSTOOD, ActivityStatus.VERIFIED},
+            question_text=next(
+                (step.say for step in reversed(decision.steps) if "?" in step.say), ""
+            ),
             observed_summary=observed_summary,
         )
         print(
@@ -1202,27 +1710,36 @@ class TeachingSessionManager:
             f"obj={cur.step_id} intent={decision.intent.value} action={act.value} "
             f"assessment={assess.status.value} state={prev_state}->"
             f"{sess.current_teaching_state.value} advance={advanced} "
-            f"rationale=\"{decision.rationale}\"",
+            f'rationale="{decision.rationale}"',
             flush=True,
         )
         return sess, advanced
 
-    def build_compact_prompt_context(self, session_id: str) -> str:
+    def build_compact_prompt_context(
+        self,
+        session_id: str,
+        retrieved_bundle: Any | None = None,
+        visible_labels: list[str] | None = None,
+    ) -> str:
         """
         Input:
             session_id (str): Active teaching session ID.
+            retrieved_bundle (RetrievedGroundingBundle | None): Optional Module 26
+                relevance-ranked, token-budgeted knowledge bundle.
 
         Processing:
-            1. Format a concise conversational teaching context block including skill,
-               proficiency, validated `LanguageConfig`, module, lesson, current objective,
-               expected outcome, recent conversation history, and verification limits.
-            2. Explicitly frame the objectives as adaptive teaching context (NOT a rigid script).
+            1. Format a concise, complete conversational teaching context block including
+               skill, validated `LanguageConfig`, module, lesson, objective, expected outcome,
+               observable criteria, recent conversation history, and grounded knowledge.
+            2. Replace arbitrary `[:280]` mid-sentence slicing with sentence-safe budgeted
+               assembly carrying explicit grounding status and provenance IDs.
 
         Output:
-            str: Compact context string for Sarvam conversational reasoning prompts.
+            str: Token-budgeted context string for Sarvam conversational reasoning prompts.
 
         Edge Cases Considered:
             - Returns empty string if no matching teaching session exists.
+            - Falls back cleanly to sentence-safe compiled context when no bundle is supplied.
         """
         sess = self._sessions.get(session_id)
         if sess is None:
@@ -1231,11 +1748,115 @@ class TeachingSessionManager:
         cur = self.get_current_step(session_id)
         assess = self.get_or_create_assessment(session_id, cur)
         total = len(ctx.ordered_teaching_steps)
-        recent_turns = "; ".join(
-            f"L:{t['learner'][:60]} -> T:{t['tutor'][:70]}"
-            for t in sess.conversation_history[-3:]
+        mem = assemble_memory_context(
+            pending_questions=sess.pending_questions,
+            concept_memory=sess.concept_memory,
+            conversation_events=sess.conversation_events,
+            legacy_history=sess.conversation_history,
+            token_budget=320,
         )
+        recent_turns = mem["recent_turns"]
+        if retrieved_bundle is not None and getattr(retrieved_bundle, "assembled_text", ""):
+            grounding_status = getattr(retrieved_bundle, "status", "UNKNOWN")
+            prov_str = ", ".join(getattr(retrieved_bundle, "provenance_ids", [])[:6]) or "none"
+            edu_block = str(retrieved_bundle.assembled_text)
+        else:
+            from backend.app.modules.m12_checkpoint3.live_retrieval import (
+                RetrievedEvidenceItem,
+                _split_complete_sentences,
+                assemble_budgeted_context,
+            )
+
+            comp_items = [
+                RetrievedEvidenceItem(
+                    item_id=f"c_{i}",
+                    source_kind="compiled",
+                    text=sent,
+                    score=1.0 - (i * 0.01),
+                    provenance_id=(
+                        ctx.source_knowledge_unit_ids[i % len(ctx.source_knowledge_unit_ids)]
+                        if ctx.source_knowledge_unit_ids
+                        else f"compiled_{i + 1}"
+                    ),
+                )
+                for i, sent in enumerate(
+                    _split_complete_sentences(ctx.relevant_educational_context)
+                )
+            ]
+            edu_block, _, prov_ids, _ = assemble_budgeted_context(comp_items, [], token_budget=420)
+            grounding_status = "COMPILED_FALLBACK_DEGRADED" if comp_items else "NONE"
+            prov_str = ", ".join(prov_ids[:6]) or "none"
+        obs_conds = "; ".join(cur.observable_completion_conditions[:4]) or "None listed"
+        already_explained = mem["delivered_explanations"]
+        pending_q = mem["pending_q"]
+        concept_ev = mem["concept_evidence"]
+        step_questions = [q for q in sess.pending_questions if q.objective_id == cur.step_id]
+        asked_questions = [q.question_text for q in step_questions[-3:]]
+        answered = [
+            event.text for event in sess.conversation_events
+            if event.role == "learner" and event.objective_id == cur.step_id
+        ][-4:]
+        stale_terms = detect_stale_instruction_conflict(cur.instruction, visible_labels)
+        stale_warn = (
+            f"\n- STALE CACHE WARNING: cached instruction mentions {', '.join(stale_terms)} "
+            "which are NOT visible on the live screen — trust live screen elements instead!"
+            if stale_terms
+            else ""
+        )
+        susp_line = (
+            f"\n- Suspended Objective: {sess.suspended_objective_id}"
+            if sess.suspended_objective_id
+            else ""
+        )
+        if sess.teaching_plan is None:
+            sess.teaching_plan = build_initial_teaching_plan(session_id, ctx)
+        plan_window = render_active_plan_window(sess.teaching_plan, max_upcoming=2)
+        targets = "; ".join(
+            f"{step.step_id}={step.required_action or step.objective}"
+            for step in ctx.ordered_teaching_steps[max(0, cur.step_index - 2) : cur.step_index + 2]
+        )
+        plan_window += f"\nNearby evidence targets: {targets}"
+        if sess.conversation_events:
+            plan_window += (
+                "\nInterpret the last utterance: a report of work is COMPLETION_REPORT, an answer "
+                "to your question is CONCEPTUAL_ANSWER. A request for the next activity is "
+                "NEXT_TOPIC_REQUEST. Use SPONTANEOUS_QUESTION only for an actual new question. "
+                "Match CONCEPT to the action the learner performed, even on another step. "
+                "Credit only the observed result. Never infer the method. If a practice result "
+                "is visible, acknowledge it and give the next unfinished activity."
+            )
+        # Offer a matching requirement even when the learner acts ahead of the lesson.
+        latest_learner = next(
+            (event.text for event in reversed(sess.conversation_events) if event.role == "learner"),
+            "",
+        )
+        words = set(re.findall(r"[^\W_]+", latest_learner.casefold()))
+        candidates = []
+        for step in ctx.ordered_teaching_steps:
+            terms = set(
+                re.findall(r"[^\W_]+", f"{step.objective} {step.required_action}".casefold())
+            )
+            matches = {word for word in words & terms if len(word) > 2}
+            if len(matches) >= 2:
+                candidates.append((len(matches), step.step_id, step.required_action))
+        candidates.sort(reverse=True)
+        if candidates and (len(candidates) == 1 or candidates[0][0] > candidates[1][0]):
+            _, suggested_id, action = candidates[0]
+            plan_window += (
+                f"\nThe learner mentions a planned action: {suggested_id} ? {action}. "
+                "If asking HOW, teach that action. If reporting success, assess that target "
+                "against the latest observation. On success choose a DIFFERENT unfinished activity."
+            )
+        activity = sess.teaching_plan.get_activity(sess.teaching_plan.active_activity_id)
+        if activity and activity.delivered_summary:
+            plan_window += (
+                f"\nPreviously delivered for this activity: {activity.delivered_summary}."
+                f"\nChange the teaching move: {activity.misconception_remediation} "
+                "Do not repeat the previous check. Use a concrete example or a different task."
+            )
+        plan_prefix = f"{plan_window}\n\n" if plan_window else ""
         return (
+            f"{plan_prefix}"
             "ACTIVE CONVERSATIONAL LESSON CONTEXT "
             "(teach adaptively — do NOT read as a rigid script, answer spontaneous questions "
             "freely using your screen/camera view, then naturally guide back to the objective):\n"
@@ -1247,14 +1868,24 @@ class TeachingSessionManager:
             f"- Lesson {ctx.lesson_index}: {ctx.lesson_title}\n"
             f"- Current Objective ({cur.step_index}/{total}): {cur.objective}\n"
             f"- Expected Outcome: {cur.expected_post_state}\n"
+            f"- Observable Completion Conditions: {obs_conds}\n"
             f"- Current Teaching State: {sess.current_teaching_state.value}\n"
+            f"- Pending Question: {pending_q}\n"
+            f"- Questions Already Asked (do not repeat): {asked_questions}\n"
+            f"- Learner Already Answered: {answered}\n"
+            f"- Verification Attempts: {assess.verification_attempts}/2; "
+            "after two checks, use another teaching method if unverified.\n"
+            f"- Concept Memory: {concept_ev}\n"
+            f"- Already Explained (DO NOT repeat verbatim): {already_explained}"
+            f"{stale_warn}{susp_line}\n"
             f"- Assessment Status: {assess.status.value} "
             f"(attempts={assess.assessment_attempts}, hints={assess.hints_used}, "
             f"mistakes={assess.repeated_mistakes})\n"
             f"- Remediation Already Tried: {', '.join(assess.strategies_tried) or 'None'}\n"
             f"- Completed Objectives: {len(sess.completed_steps)}/{total}\n"
-            f"- Common Mistakes: {', '.join(ctx.common_mistakes[:3]) or 'None listed'}\n"
-            f"- Educational Evidence: {ctx.relevant_educational_context[:280]}\n"
+            f"- Common Mistakes: {', '.join(ctx.common_mistakes[:5]) or 'None listed'}\n"
+            f"- Grounding Status: {grounding_status} (provenance: {prov_str})\n"
+            f"- Educational Evidence:\n{edu_block or 'None available'}\n"
             f"- Recent Conversation: {recent_turns or 'Session just started'}"
         )
 

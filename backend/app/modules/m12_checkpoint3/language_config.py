@@ -12,77 +12,66 @@ SUPPORTED_LANGUAGES: dict[str, dict[str, str]] = {
         "name": "Hindi",
         "native_name": "हिन्दी",
         "script": "Devanagari",
-        "tts_voice_v3": "priya",
         "tts_voice_v4": "shubh_enhi_ads",
     },
     "en-IN": {
         "name": "English",
         "native_name": "English",
         "script": "Latin",
-        "tts_voice_v3": "priya",
         "tts_voice_v4": "shubh_enhi_ads",
     },
     "gu-IN": {
         "name": "Gujarati",
         "native_name": "ગુજરાતી",
         "script": "Gujarati",
-        "tts_voice_v3": "priya",
         "tts_voice_v4": "shubh_enhi_ads",
     },
     "mr-IN": {
         "name": "Marathi",
         "native_name": "मराठी",
         "script": "Devanagari",
-        "tts_voice_v3": "priya",
         "tts_voice_v4": "shubh_enhi_ads",
     },
     "bn-IN": {
         "name": "Bengali",
         "native_name": "বাংলা",
         "script": "Bengali",
-        "tts_voice_v3": "priya",
         "tts_voice_v4": "shubh_enhi_ads",
     },
     "ta-IN": {
         "name": "Tamil",
         "native_name": "தமிழ்",
         "script": "Tamil",
-        "tts_voice_v3": "priya",
         "tts_voice_v4": "shubh_enhi_ads",
     },
     "te-IN": {
         "name": "Telugu",
         "native_name": "తెలుగు",
         "script": "Telugu",
-        "tts_voice_v3": "priya",
         "tts_voice_v4": "shubh_enhi_ads",
     },
     "kn-IN": {
         "name": "Kannada",
         "native_name": "ಕನ್ನಡ",
         "script": "Kannada",
-        "tts_voice_v3": "priya",
         "tts_voice_v4": "shubh_enhi_ads",
     },
     "ml-IN": {
         "name": "Malayalam",
         "native_name": "മലയാളം",
         "script": "Malayalam",
-        "tts_voice_v3": "priya",
         "tts_voice_v4": "shubh_enhi_ads",
     },
     "pa-IN": {
         "name": "Punjabi",
         "native_name": "ਪੰਜਾਬੀ",
         "script": "Gurmukhi",
-        "tts_voice_v3": "priya",
         "tts_voice_v4": "shubh_enhi_ads",
     },
     "od-IN": {
         "name": "Odia",
         "native_name": "ଓଡ଼ିଆ",
         "script": "Odia",
-        "tts_voice_v3": "priya",
         "tts_voice_v4": "shubh_enhi_ads",
     },
 }
@@ -222,7 +211,7 @@ def resolve_language_config(
         preferred_script=meta["script"],
         speech_recognition_language=stt_lang,
         speech_synthesis_language=bcp47,
-        speech_synthesis_voice=meta["tts_voice_v3"],
+        speech_synthesis_voice=meta["tts_voice_v4"],
         code_switching_policy=code_switching_policy,
     )
 
@@ -247,7 +236,7 @@ def build_language_prompt_instruction(cfg: LanguageConfig) -> str:
         return (
             "Respond naturally in Hinglish (Hindi-English code-mixed Roman script, matching "
             "the learner's style — do NOT convert to pure formal Hindi or pure English). "
-            "Keep actual application UI labels (like Insert, Home, Comments, Wrap Text) exact."
+            "Preserve visible application UI labels exactly."
         )
     if cfg.teaching_language == "en-IN" or cfg.current_style == "english":
         return (
@@ -256,8 +245,8 @@ def build_language_prompt_instruction(cfg: LanguageConfig) -> str:
     return (
         f"Respond naturally in {cfg.teaching_language_name} ({cfg.preferred_script} script). "
         f"Do NOT drift into a different regional language or script. "
-        "Keep actual English application UI labels (such as Insert, Home, Design, New Slide), "
-        "shortcuts, and technical/code identifiers exact so instructions stay clear."
+        "Preserve visible application UI labels, shortcuts, and technical/code identifiers "
+        "exactly so instructions stay clear."
     )
 
 

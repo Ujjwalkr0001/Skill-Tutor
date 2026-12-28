@@ -38,6 +38,11 @@ class AppSettings(BaseSettings):
     ai_provider: ProviderType = Field(default="mock")
     mock_mode: bool = Field(default=True)
     sarvam_api_key: SecretStr | None = Field(default=None)
+    default_teaching_language: str = Field(default="en-IN", min_length=2)
+    sarvam_text_model: str = Field(default="sarvam-105b-conversations", min_length=1)
+    sarvam_stt_model: str = Field(default="saaras:v4", min_length=1)
+    sarvam_tts_model: str = Field(default="bulbul:v4-flash", min_length=1)
+    sarvam_tts_speaker: str = Field(default="shubh_enhi_ads", min_length=1)
 
     external_request_timeout_seconds: float = Field(default=30.0, gt=0.0, le=300.0)
     max_retries: int = Field(default=2, ge=0, le=10)

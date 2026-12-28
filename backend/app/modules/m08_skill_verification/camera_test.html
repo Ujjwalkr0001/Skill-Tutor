@@ -516,7 +516,7 @@
           if (sr.ok) {
             const s = await sr.json();
             statusEl.textContent = `${s.target_skill} • Step ${s.current_step_index}/${s.total_steps} (${s.connection_stage})`;
-            feedbackBox.innerHTML = `<b>${s.lesson_title} (Step ${s.current_step_index}/${s.total_steps}):</b> ${s.current_instruction}`;
+            feedbackBox.innerHTML = `<b>${s.lesson_title} (Step ${s.current_step_index}/${s.total_steps}):</b> ${s.learner_speech || s.current_instruction || ""}`;
           }
         } catch {
           // Non-fatal standalone fallback

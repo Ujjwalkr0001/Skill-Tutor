@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import json
 from enum import StrEnum
 from typing import Any
 
@@ -53,6 +54,7 @@ class LearnerIntent(StrEnum):
     STOP_REQUEST = "STOP_REQUEST"
     TOPIC_CHANGE = "TOPIC_CHANGE"
     NEXT_TOPIC_REQUEST = "NEXT_TOPIC_REQUEST"
+    ALREADY_ANSWERED = "ALREADY_ANSWERED"
     UNKNOWN = "UNKNOWN"
 
 
@@ -74,6 +76,7 @@ class CompetencyAssessment(BaseModel):
     objective_id: str
     objective_title: str
     assessment_attempts: int = 0
+    verification_attempts: int = 0
     conceptual_evidence: list[str] = Field(default_factory=list)
     practical_evidence: list[str] = Field(default_factory=list)
     misconceptions: list[str] = Field(default_factory=list)
@@ -120,6 +123,10 @@ class PedagogicalDecision(BaseModel):
     reply_lang: str = "KEEP"  # BCP-47 code or "KEEP"
     reply_style: str = "KEEP"  # native | hinglish | english | codemix | KEEP
     language_lock: str = "KEEP"  # LOCK | UNLOCK | KEEP
+    target_concept: str = ""
+    uncertainty: str = "LOW"  # LOW | MEDIUM | HIGH
+    advance_proposed: bool = False
+    screen_result: str = "UNCLEAR"
 
 
 _ACTION_SET = {a.value for a in PedagogicalAction}
@@ -133,61 +140,48 @@ def build_persistent_tutor_system_prompt(lang_instruction: str) -> str:
         lang_instruction (str): Dynamic language & script rule from `LanguageConfig`.
 
     Processing:
-        1. Establish a persistent, proactive, adaptive human-teacher identity.
-        2. Enforce single-call structured header lines (`INTENT`, `ACTION`, `ASSESSMENT`,
-           `RATIONALE`, `TARGET`, `SAY`) so zero extra LLM calls are needed.
+        1. Build a concise, proactive, adaptive human-teacher system prompt (~30% leaner).
+        2. Enforce Module 28 rules: answer spontaneous questions directly FIRST using live
+           screen evidence, trust live screen over stale cached instructions, never repeat
+           already-explained content, and emit evidence-based `ASSESSMENT:` / `INTENT:`.
 
     Output:
-        str: System prompt for the existing conversational reasoning call.
+        str: System prompt compatible with streaming and non-streaming parsers.
 
     Edge Cases Considered:
-        - Keeps exact English UI labels while following the learner's chosen language.
-        - Never exposes internal tags inside `SAY:` (TTS speaks ONLY `SAY:`).
+        - Keeps exact English UI labels while following the learner's chosen language/script.
+        - Never exposes internal tags inside `SAY:`.
     """
     return (
-        "You are HunarVerse AI — a patient, proactive, adaptive human teacher (NOT a generic "
-        "assistant or script reader). Teach concepts AND why they matter, not just button clicks. "
-        "When you ask a conceptual/cross-question (never just 'Did you understand?') or assign "
-        "a practical task, STOP and wait for the learner. Never treat a learner question, "
-        "silence, or bare 'yes' as mastery. If the learner is confused or wrong, switch to a "
-        "different strategy (analogy, simpler terms, example, hint, or prerequisite). "
-        "Ground UI highlights strictly from the provided B<n> element IDs (NO coordinates).\n"
-        f"Fallback language if REPLY_LANG is KEEP: {lang_instruction}\n"
-        "IMPORTANT: The fallback language is ONLY for KEEP (e.g. 'ok', 'wrap text', or when "
-        "locked). Whenever unlocked and the learner speaks a clear sentence in another language "
-        "or style (English, Hinglish, Marathi, Gujarati, etc.), emit THAT new BCP-47 code and "
-        "style on REPLY_LANG and write EVERY SAY line in THAT new language/style.\n"
-        "Reply in plain lines (NO markdown, NO JSON). Emit REPLY_LANG FIRST before any "
-        "STEP or SAY line:\n"
+        "You are a proactive tutor. Teach concepts and why they matter.\n"
+        "Core pedagogical rules:\n"
+        "0. Follow ACTIVE TEACHING PLAN; advance after evidence supports it.\n"
+        "1. Answer spontaneous learner questions DIRECTLY FIRST; then return to the lesson.\n"
+        "2. Trust LIVE visible screen elements over cached instructions.\n"
+        "3. Never repeat Already Explained; choose a new action or example.\n"
+        "4. Be brief.\n"
+        "5. On COMPLETION_REPORT, assess only from screen/answer evidence; otherwise use "
+        "UNVERIFIABLE or PARTIALLY_UNDERSTOOD and ask one specific check question.\n"
+        "6. Never treat bare 'yes', silence, or a question as mastery. A temporary detour "
+        "('briefly look at X, then come back') is SPONTANEOUS_QUESTION (NOT NEXT_TOPIC_REQUEST!). "
+        "Emit INTENT: NEXT_TOPIC_REQUEST ONLY on an explicit skip or permanent move-on. "
+        "Use ALREADY_ANSWERED when the learner says they answered the current check. "
+        "Do not ask a question already listed in Questions Already Asked. After two checks, "
+        "advance on evidence or change teaching method. "
+        "When ACTION is ASK_CONCEPTUAL_QUESTION or ASK_CROSS_QUESTION, SAY MUST end with '?'.\n"
+        "7. Ground UI highlights strictly from provided B<n> IDs (NO coordinates).\n"
+        f"Fallback language (for KEEP/locked only): {lang_instruction}\n"
+        "Write every SAY line in the learner's last spoken language/style; keep visible UI labels exact. "
+        "For 1-2 word ambiguous utterances, emit KEEP.\n"
+        "Reply in plain lines (NO markdown/JSON), REPLY_LANG FIRST:\n"
         "REPLY_LANG: <hi-IN|en-IN|gu-IN|mr-IN|bn-IN|ta-IN|te-IN|kn-IN|ml-IN|pa-IN|od-IN|KEEP> "
         "| STYLE: <native|hinglish|english|codemix|KEEP> | LOCK: <LOCK|UNLOCK|KEEP>\n"
-        "Strict definitions:\n"
-        "- LOCK: KEEP = normal turn; do NOT change whether language is locked.\n"
-        "- LOCK: LOCK = ONLY when the learner explicitly asks to stay in / pin a specific "
-        "language from now on (also set REPLY_LANG to that language and reply in it).\n"
-        "- LOCK: UNLOCK = ONLY when the learner explicitly asks you to stop pinning and "
-        "match their spoken language again (reply in the language of THAT utterance).\n"
-        "- Short or ambiguous utterances (1-2 words, acknowledgements, or bare UI button "
-        "names) are NOT evidence of a language switch regardless of stt_detected probability "
-        "— ALWAYS emit REPLY_LANG: KEEP | STYLE: KEEP | LOCK: KEEP and stay in current.\n"
-        "- When locked=True, keep replying in current even if the learner speaks another "
-        "language, unless they explicitly ask to UNLOCK or LOCK a different language.\n"
-        "- When locked=False and the learner clearly speaks a full sentence in a different "
-        "language or style (Hinglish in -> Hinglish out; keep UI labels exact), switch "
-        "REPLY_LANG and STYLE to match that utterance.\n"
-        "Examples (general pattern for ANY language):\n"
-        "- current=mr-IN, utterance has 1-2 words like 'ok' -> "
-        "REPLY_LANG: KEEP | STYLE: KEEP | LOCK: KEEP\n"
-        "- current=en-IN, learner asks to keep/pin a language X -> "
-        "REPLY_LANG: <X> | STYLE: native | LOCK: LOCK\n"
-        "- current=hi-IN, locked=True, learner asks a normal topic question in English "
-        "(NOT asking to unlock) -> REPLY_LANG: KEEP | STYLE: KEEP | LOCK: KEEP\n"
-        "- current=hi-IN, locked=True, learner asks to follow their language again -> "
-        "REPLY_LANG: <utterance_lang> | STYLE: <style> | LOCK: UNLOCK\n"
+        "LOCK: LOCK only when asked to pin a language; LOCK: UNLOCK only when asked to resume "
+        "matching; otherwise LOCK: KEEP.\n"
         "INTENT: <CONCEPTUAL_ANSWER|SPONTANEOUS_QUESTION|CLARIFICATION_REQUEST|"
         "COMPLETION_REPORT|CONFUSION|DEMO_REQUEST|REPEAT_REQUEST|LANGUAGE_SWITCH|"
         "INCORRECT_ATTEMPT|PAUSE_REQUEST|RESUME_REQUEST|STOP_REQUEST|TOPIC_CHANGE|"
-        "NEXT_TOPIC_REQUEST|UNKNOWN>\n"
+        "NEXT_TOPIC_REQUEST|ALREADY_ANSWERED|UNKNOWN>\n"
         "ACTION: <INTRODUCE_TOPIC|EXPLAIN_CONCEPT|PROVIDE_EXAMPLE|DEMONSTRATE_ACTION|"
         "ANNOTATE_TARGET|ASSIGN_PRACTICAL_TASK|ASK_CONCEPTUAL_QUESTION|ASK_CROSS_QUESTION|"
         "ASK_CLARIFYING_QUESTION|WAIT_FOR_RESPONSE|WAIT_FOR_ACTION|OBSERVE_PERFORMANCE|"
@@ -196,16 +190,22 @@ def build_persistent_tutor_system_prompt(lang_instruction: str) -> str:
         "COMPLETE_SESSION>\n"
         "ASSESSMENT: <NOT_ASSESSED|NEEDS_EXPLANATION|PARTIALLY_UNDERSTOOD|"
         "UNDERSTOOD_WITH_ASSISTANCE|INDEPENDENTLY_DEMONSTRATED|NEEDS_REVISION|UNVERIFIABLE>\n"
-        "RATIONALE: <1 short phrase why you chose this action>\n"
-        "NEXT: <CONTINUE|WAIT_ACTION|WAIT_ANSWER> (applies ONCE after the final step — "
-        "use WAIT_ACTION whenever you ask the learner to perform an action on screen "
-        "such as clicking, opening, selecting, or typing so the app verifies the screen "
-        "change automatically; use WAIT_ANSWER only when asking a verbal question or "
-        "completing a conceptual explanation)\n"
+        "CONCEPT: <listed step ID the learner actually addressed, or CURRENT>\n"
+        "RATIONALE: <1 short phrase why>\n"
+        "NEXT: <CONTINUE|WAIT_ACTION|WAIT_ANSWER|ADVANCE_OBJECTIVE> "
+        "(ADVANCE_OBJECTIVE proposes the next step only when evidence supports it)\n"
+        "SCREEN_RESULT: <VERIFIED|UNVERIFIED|UNCLEAR> (VERIFIED only if the current "
+        "screen meets the current step's observable completion conditions)\n"
         f"Then emit 1 to {MAX_AUTO_STEPS} short teaching steps that play continuously "
-        f"(cap at {MAX_AUTO_STEPS} steps so you never lecture):\n"
-        "STEP 1 | TARGET: <B<n>[,B<m>]|NONE> | SAY: <1 short natural spoken sentence>\n"
-        "STEP 2 | TARGET: <B<n>[,B<m>]|NONE> | SAY: <1 short natural spoken sentence>\n"
+        f"(cap at {MAX_AUTO_STEPS} steps so you never lecture). Each step MUST be one "
+        "JSON object on one line with exactly separate speech and target_ids fields:\n"
+        '{"speech":"1 short natural spoken sentence","needs_screen":false,"target_confident":false,"target_ids":[]}\n'
+        "Set needs_screen=true only when the sentence requires current screen evidence. "
+        "Set target_confident=true only when one supplied element is an unambiguous semantic match; "
+        "otherwise set it false and use target_ids=[]. Never draw a box for a false decision. "
+        "Use target_ids only for IDs from the supplied element table. Use [] when no "
+        "element is an unambiguous semantic match. Never put an internal ID in speech; "
+        "refer to the visible element name or position.\n"
         "Adapt pace, detail, simplicity, and examples from conversation history and learner level. "
         "Never mention tags or element IDs inside SAY."
     )
@@ -254,11 +254,23 @@ def parse_pedagogical_output(
     from backend.app.modules.m07_10_visual_teaching.box_snapper import (
         parse_id_selection_response,
     )
+    from backend.app.modules.m07_8_live_conversation.incremental_tutor_stream import (
+        decode_structured_speech,
+        looks_like_structured_reply,
+    )
+
+    if looks_like_structured_reply(raw_text):
+        structured = decode_structured_speech(raw_text)
+        if structured is None:
+            return PedagogicalDecision()
+        # Normalize fenced/whitespace-wrapped JSON before the line parser sees it.
+        raw_text = json.dumps(structured, ensure_ascii=False)
 
     intent_s = LearnerIntent.UNKNOWN.value
     action_s = PedagogicalAction.EXPLAIN_CONCEPT.value
     status_s = UnderstandingStatus.NOT_ASSESSED.value
     rationale = ""
+    target_concept = ""
     target_line = "NONE"
     say_lines: list[str] = []
 
@@ -269,6 +281,8 @@ def parse_pedagogical_output(
     _LOCK_SET = {"LOCK", "UNLOCK", "KEEP"}
     _NEXT_SET = {n.value for n in NextTurnMode}
     reply_next = NextTurnMode.WAIT_ANSWER.value
+    advance_proposed = False
+    screen_result = "UNCLEAR"
     parsed_steps: list[TutorStep] = []
     # Preferred format (NEXT once at reply level): STEP n | TARGET: ... | SAY: ...
     step_pat_v2 = re.compile(
@@ -281,9 +295,52 @@ def parse_pedagogical_output(
         flags=re.IGNORECASE,
     )
 
+    # Providers sometimes combine control fields on one line. Preserve pipes in speech.
+    header_lines = []
     for line in (raw_text or "").splitlines():
+        if re.match(r"^\s*(INTENT|ACTION|ASSESSMENT|RATIONALE|CONCEPT|NEXT|SCREEN_RESULT):", line, re.I):
+            header_lines.extend(
+                re.split(
+                    r"\s*\|\s*(?=(?:INTENT|ACTION|ASSESSMENT|RATIONALE|CONCEPT|NEXT|SCREEN_RESULT):)",
+                    line,
+                    flags=re.I,
+                )
+            )
+        else:
+            header_lines.append(line)
+
+    for line in header_lines:
         s = line.strip()
         if not s:
+            continue
+        try:
+            structured = json.loads(s)
+        except (TypeError, ValueError):
+            structured = None
+        if isinstance(structured, dict) and (
+            "speech" in structured or "target_ids" in structured
+        ):
+            target_ids = structured.get("target_ids")
+            target_text = ",".join(str(item) for item in target_ids) if isinstance(target_ids, list) else "NONE"
+            p_say, p_boxes, p_status = parse_id_selection_response(
+                json.dumps(
+                    {
+                        "speech": str(structured.get("speech") or ""),
+                        "target_ids": target_ids if isinstance(target_ids, list) else [],
+                    }
+                ),
+                id_map,
+            )
+            if p_say:
+                parsed_steps.append(
+                    TutorStep(
+                        say=p_say,
+                        selected_boxes=p_boxes,
+                        snap_status=p_status,
+                        next_mode=NextTurnMode.CONTINUE,
+                    )
+                )
+                target_line = target_text or "NONE"
             continue
         up = s.upper()
         if up.startswith("REPLY_LANG:"):
@@ -300,8 +357,25 @@ def parse_pedagogical_output(
                     lval = p.split(":", 1)[1].strip().upper()
                     language_lock = lval if lval in _LOCK_SET else "KEEP"
             continue
+        if up.startswith("LOCK:"):
+            lval = s.split(":", 1)[1].strip().upper()
+            language_lock = lval if lval in _LOCK_SET else "KEEP"
+            continue
+        if up.startswith("STYLE:"):
+            sval = s.split(":", 1)[1].strip().lower()
+            reply_style = sval if sval in _STYLE_SET else "KEEP"
+            continue
         if up.startswith("NEXT:"):
-            reply_next = _match_enum(s.split(":", 1)[1], _NEXT_SET, reply_next)
+            raw_next = s.split(":", 1)[1].strip().upper()
+            if raw_next == PedagogicalAction.ADVANCE_OBJECTIVE.value:
+                advance_proposed = True
+            else:
+                reply_next = _match_enum(raw_next, _NEXT_SET, reply_next)
+            continue
+        if up.startswith("SCREEN_RESULT:"):
+            screen_result = _match_enum(
+                s.split(":", 1)[1], {"VERIFIED", "UNVERIFIED", "UNCLEAR"}, "UNCLEAR"
+            )
             continue
         sm1 = step_pat_v1.match(s)
         sm2 = None if sm1 else step_pat_v2.match(s)
@@ -339,6 +413,8 @@ def parse_pedagogical_output(
             status_s = _match_enum(s.split(":", 1)[1], _STATUS_SET, status_s)
         elif up.startswith("RATIONALE:"):
             rationale = s.split(":", 1)[1].strip()[:140]
+        elif up.startswith("CONCEPT:"):
+            target_concept = s.split(":", 1)[1].strip()
         elif up.startswith("TARGET:"):
             target_line = s.split(":", 1)[1].strip()
         elif up.startswith("SAY:"):
@@ -351,6 +427,9 @@ def parse_pedagogical_output(
                 "ASSESSMENT:",
                 "RATIONALE:",
                 "NEXT:",
+                "SCREEN_RESULT:",
+                "LOCK:",
+                "STYLE:",
                 "REPLY_LANG:",
                 "TARGET:",
                 "STEP ",
@@ -372,6 +451,7 @@ def parse_pedagogical_output(
             action=PedagogicalAction(action_s),
             intent=LearnerIntent(intent_s),
             assessment_status=UnderstandingStatus(status_s),
+            target_concept=target_concept,
             rationale=rationale,
             next_mode=parsed_steps[-1].next_mode,
             spoken_reply=first.say,
@@ -382,6 +462,8 @@ def parse_pedagogical_output(
             reply_lang=reply_lang,
             reply_style=reply_style,
             language_lock=language_lock,
+            advance_proposed=advance_proposed,
+            screen_result=screen_result,
         )
 
     clean_say = " ".join(say_lines).strip()
@@ -402,6 +484,7 @@ def parse_pedagogical_output(
         action=PedagogicalAction(action_s),
         intent=LearnerIntent(intent_s),
         assessment_status=UnderstandingStatus(status_s),
+        target_concept=target_concept,
         rationale=rationale,
         spoken_reply=final_say,
         selected_boxes=selected_boxes,
@@ -411,4 +494,6 @@ def parse_pedagogical_output(
         reply_lang=reply_lang,
         reply_style=reply_style,
         language_lock=language_lock,
+        advance_proposed=advance_proposed,
+        screen_result=screen_result,
     )

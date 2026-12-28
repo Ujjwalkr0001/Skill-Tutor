@@ -147,6 +147,8 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
 
     configure_logging(settings.log_level)
+    from backend.app.modules.m07_5_demo.flight_recorder import startup as start_flight_recorder
+    start_flight_recorder(settings)
     providers = initialize_providers(settings)
 
     app.state.settings = settings
@@ -185,10 +187,14 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        from backend.app.modules.m12_checkpoint3.live_retrieval import (
+            close_shared_retrieval_resources,
+        )
         from backend.app.providers.sarvam.gemma_vision_provider import (
             close_shared_sarvam_client,
         )
 
+        await close_shared_retrieval_resources()
         await close_shared_sarvam_client()
         if db_engine is not None:
             await close_database_engine(db_engine)

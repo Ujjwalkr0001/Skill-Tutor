@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
+import time
+from contextlib import asynccontextmanager
 from typing import Any
 
 import asyncpg
 
 
 class NeonCurriculumStore:
-    """Async PostgreSQL durable store enforcing learner ownership and model namespacing."""
+    """Async PostgreSQL durable store with shared connection pool and learner isolation."""
 
     def __init__(self, postgres_dsn: str) -> None:
         """
@@ -18,6 +20,7 @@ class NeonCurriculumStore:
 
         Processing:
             1. Normalize DSN for `asyncpg` without logging credentials.
+            2. Initialize lazy pool handle and component timing dict.
 
         Output:
             None.
@@ -26,6 +29,83 @@ class NeonCurriculumStore:
             - Raises `ValueError` immediately on empty DSN when queried.
         """
         self._dsn = postgres_dsn.strip().replace("postgresql+asyncpg://", "postgresql://")
+        self._pool: asyncpg.Pool | None = None
+        self.last_timings: dict[str, Any] = {
+            "conn_acquire_ms": 0.0,
+            "sql_exec_ms": 0.0,
+            "pool_reused": False,
+        }
+
+    async def init_pool(self, min_size: int = 1, max_size: int = 5) -> asyncpg.Pool:
+        """
+        Input:
+            min_size (int): Minimum warm connections retained in pool.
+            max_size (int): Maximum concurrent connections allowed.
+
+        Processing:
+            1. Create a bounded `asyncpg` pool with command/acquisition timeouts and
+               inactive-connection recycling for Neon serverless stability.
+
+        Output:
+            asyncpg.Pool: Active shared connection pool.
+
+        Edge Cases Considered:
+            - Reuses existing pool if already initialized and open.
+        """
+        if not self._dsn:
+            raise ValueError("POSTGRES_DSN is required for NeonCurriculumStore.")
+        if self._pool is None:
+            self._pool = await asyncpg.create_pool(
+                self._dsn,
+                min_size=min_size,
+                max_size=max_size,
+                timeout=4.0,
+                command_timeout=4.0,
+                max_inactive_connection_lifetime=120.0,
+            )
+        return self._pool
+
+    async def close_pool(self) -> None:
+        """
+        Input:
+            None.
+
+        Processing:
+            1. Close the shared `asyncpg` pool cleanly if initialized.
+
+        Output:
+            None.
+
+        Edge Cases Considered:
+            - Safe idempotent no-op when pool is already closed or `None`.
+        """
+        if self._pool is not None:
+            pool = self._pool
+            self._pool = None
+            await pool.close()
+
+    @asynccontextmanager
+    async def _acquire_conn(self) -> Any:
+        """
+        Input:
+            None.
+
+        Processing:
+            1. Lazily initialize pool if needed and track cold vs warm acquisition time.
+
+        Output:
+            AsyncIterator[asyncpg.Connection]: Borrowed pooled connection.
+
+        Edge Cases Considered:
+            - Records `pool_reused=True` on warm borrows and `False` on initial cold pool creation.
+        """
+        was_warm = self._pool is not None
+        t0 = time.perf_counter()
+        pool = await self.init_pool()
+        async with pool.acquire() as conn:
+            self.last_timings["conn_acquire_ms"] = round((time.perf_counter() - t0) * 1000, 2)
+            self.last_timings["pool_reused"] = was_warm
+            yield conn
 
     async def ensure_schema(self) -> None:
         """
@@ -128,8 +208,7 @@ class NeonCurriculumStore:
         if len(embedding) != 768:
             raise ValueError(f"Expected 768-dim vector, got {len(embedding)}.")
         vec_lit = "[" + ",".join(f"{float(x):.8f}" for x in embedding) + "]"
-        conn = await asyncpg.connect(self._dsn)
-        try:
+        async with self._acquire_conn() as conn:
             await conn.execute(
                 """
                 INSERT INTO m11_3_pgvectors (
@@ -156,8 +235,6 @@ class NeonCurriculumStore:
                 content_text,
                 vec_lit,
             )
-        finally:
-            await conn.close()
 
     async def search_pgvector(
         self,
@@ -167,6 +244,7 @@ class NeonCurriculumStore:
         model_name: str,
         top_k: int = 5,
         modality: str | None = None,
+        knowledge_unit_ids: list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """
         Input:
@@ -176,74 +254,76 @@ class NeonCurriculumStore:
             model_name (str): Required compatible model name.
             top_k (int): Maximum neighbors returned.
             modality (str | None): Optional modality filter.
+            knowledge_unit_ids (list[str] | None): Optional authorized KU scope filter
+                preventing cross-skill leakage under the same learner ID.
 
         Processing:
             1. Validate 768-dim vector length.
             2. Execute native PostgreSQL pgvector cosine similarity SQL (`1 - (embedding <=> $1)`).
-            3. Enforce strict `learner_id`, `provider`, and `model_name` filtering.
+            3. Enforce strict `learner_id`, `provider`, `model_name`, and optional KU scope.
 
         Output:
             list[dict[str, Any]]: Ranked records with cosine `score` and provenance IDs.
 
         Edge Cases Considered:
-            - Never mixes vectors from different models or learners.
+            - Never mixes vectors from different models, learners, or unrelated skills.
         """
         if len(query_embedding) != 768:
             raise ValueError(f"Expected 768-dim query vector, got {len(query_embedding)}.")
         vec_lit = "[" + ",".join(f"{float(x):.8f}" for x in query_embedding) + "]"
-        conn = await asyncpg.connect(self._dsn)
-        try:
-            if modality:
-                rows = await conn.fetch(
-                    """
-                    SELECT vector_id, resource_id, resource_version, knowledge_unit_id,
-                           artifact_id, modality, content_text,
-                           (1 - (embedding <=> $1::vector)) AS score
-                    FROM m11_3_pgvectors
-                    WHERE learner_id = $2 AND provider = $3 AND model_name = $4
-                      AND modality = $5
-                    ORDER BY embedding <=> $1::vector ASC
-                    LIMIT $6;
-                    """,
-                    vec_lit,
-                    learner_id,
-                    provider,
-                    model_name,
-                    modality,
-                    top_k,
-                )
-            else:
-                rows = await conn.fetch(
-                    """
-                    SELECT vector_id, resource_id, resource_version, knowledge_unit_id,
-                           artifact_id, modality, content_text,
-                           (1 - (embedding <=> $1::vector)) AS score
-                    FROM m11_3_pgvectors
-                    WHERE learner_id = $2 AND provider = $3 AND model_name = $4
-                    ORDER BY embedding <=> $1::vector ASC
-                    LIMIT $5;
-                    """,
-                    vec_lit,
-                    learner_id,
-                    provider,
-                    model_name,
-                    top_k,
-                )
-            return [
-                {
-                    "vector_id": r["vector_id"],
-                    "resource_id": r["resource_id"],
-                    "resource_version": r["resource_version"],
-                    "knowledge_unit_id": r["knowledge_unit_id"],
-                    "artifact_id": r["artifact_id"],
-                    "modality": r["modality"],
-                    "content_text": r["content_text"],
-                    "score": round(float(r["score"]), 4),
-                }
-                for r in rows
-            ]
-        finally:
-            await conn.close()
+        rows = []
+        scoped_kus = [k for k in (knowledge_unit_ids or []) if k]
+        for attempt in range(2):
+            try:
+                async with self._acquire_conn() as conn:
+                    t_sql = time.perf_counter()
+                    clauses = [
+                        "learner_id = $2",
+                        "provider = $3",
+                        "model_name = $4",
+                    ]
+                    params: list[Any] = [vec_lit, learner_id, provider, model_name]
+                    if modality:
+                        params.append(modality)
+                        clauses.append(f"modality = ${len(params)}")
+                    if scoped_kus:
+                        params.append(scoped_kus)
+                        clauses.append(f"knowledge_unit_id = ANY(${len(params)}::text[])")
+                    params.append(top_k)
+                    where_sql = " AND ".join(clauses)
+                    rows = await conn.fetch(
+                        f"""
+                        SELECT vector_id, resource_id, resource_version, knowledge_unit_id,
+                               artifact_id, modality, content_text,
+                               (1 - (embedding <=> $1::vector)) AS score
+                        FROM m11_3_pgvectors
+                        WHERE {where_sql}
+                        ORDER BY embedding <=> $1::vector ASC
+                        LIMIT ${len(params)};
+                        """,
+                        *params,
+                    )
+                    self.last_timings["sql_exec_ms"] = round(
+                        (time.perf_counter() - t_sql) * 1000, 2
+                    )
+                    break
+            except (asyncpg.InterfaceError, asyncpg.ConnectionDoesNotExistError):
+                await self.close_pool()
+                if attempt == 1:
+                    raise
+        return [
+            {
+                "vector_id": r["vector_id"],
+                "resource_id": r["resource_id"],
+                "resource_version": r["resource_version"],
+                "knowledge_unit_id": r["knowledge_unit_id"],
+                "artifact_id": r["artifact_id"],
+                "modality": r["modality"],
+                "content_text": r["content_text"],
+                "score": round(float(r["score"]), 4),
+            }
+            for r in rows
+        ]
 
     async def delete_pgvector_by_resource(self, learner_id: str, resource_id: str) -> int:
         """
@@ -260,16 +340,13 @@ class NeonCurriculumStore:
         Edge Cases Considered:
             - Safe no-op returning `0` when no rows match.
         """
-        conn = await asyncpg.connect(self._dsn)
-        try:
+        async with self._acquire_conn() as conn:
             res = await conn.execute(
                 "DELETE FROM m11_3_pgvectors WHERE learner_id = $1 AND resource_id = $2;",
                 learner_id,
                 resource_id,
             )
             return int(res.split()[-1])
-        finally:
-            await conn.close()
 
     async def upsert_curriculum_plan(
         self,
