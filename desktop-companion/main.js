@@ -4,16 +4,78 @@
  * and native desktopCapturer window selection excluding the overlay itself.
  */
 
-const { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, screen } = require("electron");
+const { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, screen, shell } = require("electron");
 const fs = require("fs");
 const path = require("path");
+const { spawn } = require("child_process");
+const readline = require("readline");
+const { getApiBaseUrl } = require("./api-config");
 
 const STATE_FILE = path.join(app.getPath("userData"), "hunarverse-overlay-state.json");
-const COMPACT_SIZE = { width: 380, height: 118 };
-const EXPANDED_SIZE = { width: 420, height: 480 };
+const COMPACT_SIZE = { width: 340, height: 84 };
+const EXPANDED_SIZE = { width: 390, height: 560 };
 
 let overlayWindow = null;
 let annotationWindow = null;
+let foregroundObserver = null;
+let lastExternalForegroundTitle = "";
+let lastExternalForegroundHandle = "";
+let lastResolvedSourceId = "";
+let foregroundObserverError = "";
+
+function startForegroundObserver() {
+  if (process.platform !== "win32") return;
+  const script = path.join(__dirname, "foreground-window.ps1");
+  foregroundObserver = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script], {
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  readline.createInterface({input: foregroundObserver.stdout}).on("line", line => {
+    try {
+      const active = JSON.parse(line);
+      const title = String(active.title || "").trim();
+      if (title && !isTutorOwnedSource({name: title})) {
+        lastExternalForegroundTitle = title;
+        lastExternalForegroundHandle = String(active.handle || "");
+      }
+    } catch (error) {
+      console.warn("[FOREGROUND OBSERVER] invalid event", error);
+    }
+  });
+  foregroundObserver.stderr.on("data", chunk => {
+    foregroundObserverError = String(chunk).trim();
+    console.warn("[FOREGROUND OBSERVER]", foregroundObserverError);
+  });
+  foregroundObserver.on("error", error => {
+    foregroundObserverError = String(error);
+    console.warn("[FOREGROUND OBSERVER]", error);
+  });
+  foregroundObserver.on("exit", code => {
+    foregroundObserverError = `exited code=${code}`;
+    console.warn(`[FOREGROUND OBSERVER] ${foregroundObserverError}`);
+  });
+}
+
+function isTutorOwnedSource(source) {
+  const name = String(source?.name || "").trim().toLowerCase();
+  return name.includes("hunarverse") || name.includes("lesson console") || name.includes("lesson-console");
+}
+
+function displayForSource(source) {
+  const displayId = String(source?.display_id || "");
+  return screen.getAllDisplays().find((display) => String(display.id) === displayId) || screen.getPrimaryDisplay();
+}
+
+function captureGeometry(source, display, captureWidth, captureHeight) {
+  return {
+    display_id: String(source?.display_id || display.id),
+    scale_factor: Number(display.scaleFactor || 1),
+    origin: { x: Number(display.bounds.x), y: Number(display.bounds.y) },
+    display_size: { width: Number(display.bounds.width), height: Number(display.bounds.height) },
+    capture_size: { width: Number(captureWidth), height: Number(captureHeight) },
+    source_type: "window",
+  };
+}
 
 function createAnnotationWindow() {
   const display = screen.getPrimaryDisplay();
@@ -35,7 +97,7 @@ function createAnnotationWindow() {
       nodeIntegration: false,
     },
   });
-  annotationWindow.setAlwaysOnTop(true, "screen-saver");
+  annotationWindow.setAlwaysOnTop(true, "floating");
   annotationWindow.setIgnoreMouseEvents(true, { forward: true });
   annotationWindow.loadFile(path.join(__dirname, "annotation-overlay.html"));
   annotationWindow.on("closed", () => {
@@ -82,7 +144,7 @@ function createOverlayWindow() {
     },
   });
 
-  overlayWindow.setAlwaysOnTop(true, "floating");
+  overlayWindow.setAlwaysOnTop(true, "screen-saver");
   overlayWindow.loadFile(path.join(__dirname, "overlay.html"));
 
   overlayWindow.on("moved", () => {
@@ -92,6 +154,7 @@ function createOverlayWindow() {
 
   overlayWindow.on("closed", () => {
     overlayWindow = null;
+    if (annotationWindow && !annotationWindow.isDestroyed()) annotationWindow.close();
   });
 }
 
@@ -108,7 +171,12 @@ function registerShortcuts() {
   globalShortcut.register("CommandOrControl+Shift+H", () => {
     if (!overlayWindow) return;
     if (overlayWindow.isVisible()) overlayWindow.hide();
-    else overlayWindow.showInactive();
+    else {
+      if (overlayWindow.isMinimized()) overlayWindow.restore();
+      overlayWindow.setAlwaysOnTop(true, "screen-saver");
+      overlayWindow.show();
+      overlayWindow.focus();
+    }
   });
   globalShortcut.register("CommandOrControl+Shift+M", () => {
     send("shortcut:mute");
@@ -117,32 +185,78 @@ function registerShortcuts() {
 
 ipcMain.handle("sources:list", async () => {
   const sources = await desktopCapturer.getSources({
-    types: ["window", "screen"],
+    types: ["window"],
     thumbnailSize: { width: 1, height: 1 },
   });
-  // Exclude HunarVerse's own overlay window to prevent recursive analysis
+  // Only external windows are valid grounding sources. A whole-screen source
+  // cannot exclude the tutor overlay or lesson console, so it is not offered.
   return sources
-    .filter((s) => !s.name.toLowerCase().includes("hunarverse"))
-    .map((s) => ({ id: s.id, name: s.name }));
+    .filter((s) => !isTutorOwnedSource(s))
+    .map((s) => ({ id: s.id, name: s.name, source_type: "window" }));
+});
+
+ipcMain.handle("sources:resolve", async () => {
+  const catalog = await desktopCapturer.getSources({types: ["window"], thumbnailSize: {width: 1, height: 1}});
+  const sources = catalog.filter(source => !isTutorOwnedSource(source));
+  const handleMatch = sources.find(source => source.id.match(/^window:(\d+):/)?.[1] === lastExternalForegroundHandle);
+  const titleMatch = sources.find(source => source.name.trim().toLowerCase() === lastExternalForegroundTitle.toLowerCase());
+  const remembered = sources.find(source => source.id === lastResolvedSourceId);
+  const active = handleMatch || titleMatch || remembered;
+  if (active) lastResolvedSourceId = active.id;
+  return {
+    id: active?.id || null,
+    name: active?.name || "",
+    foreground_title: lastExternalForegroundTitle,
+    foreground_handle: lastExternalForegroundHandle,
+    observer_error: foregroundObserverError,
+    reason: handleMatch ? "foreground_handle_match" : titleMatch ? "foreground_title_match" : remembered ? "last_valid_source_retained" : "foreground_window_not_in_capture_catalog",
+    candidates: catalog.map(source => ({
+      id: source.id,
+      title: source.name,
+      reason: isTutorOwnedSource(source) ? "tutor_owned" : source.id.match(/^window:(\d+):/)?.[1] === lastExternalForegroundHandle ? "foreground_handle_match" : source.name.trim().toLowerCase() === lastExternalForegroundTitle.toLowerCase() ? "foreground_title_match" : source.id === lastResolvedSourceId ? "last_valid_source" : "not_foreground",
+    })),
+  };
 });
 
 ipcMain.handle("sources:capture", async (_event, sourceId) => {
-  // Capture at native primary display resolution (capped at 1920px wide) for crisp OCR
-  const disp = screen.getPrimaryDisplay();
+  const catalog = await desktopCapturer.getSources({
+    types: ["window"],
+    thumbnailSize: { width: 1, height: 1 },
+    fetchWindowIcons: false,
+  });
+  const catalogTarget = catalog.find((s) => s.id === sourceId && !isTutorOwnedSource(s));
+  if (!catalogTarget) return null;
+  // Capture at the selected display's native resolution (capped at 1920px wide).
+  const disp = displayForSource(catalogTarget);
   const scale = disp.scaleFactor || 1;
   const nativeW = Math.round(disp.bounds.width * scale);
   const targetW = Math.min(1920, nativeW);
   const targetH = Math.round(targetW * (disp.bounds.height / Math.max(1, disp.bounds.width)));
   const sources = await desktopCapturer.getSources({
-    types: ["window", "screen"],
+    types: ["window"],
     thumbnailSize: { width: targetW, height: targetH },
     fetchWindowIcons: false,
   });
-  const target = sources.find((s) => s.id === sourceId);
+  const target = sources.find((s) => s.id === sourceId && !isTutorOwnedSource(s));
   if (!target || target.thumbnail.isEmpty()) {
     return null;
   }
   return target.thumbnail.toJPEG(82);
+});
+
+ipcMain.handle("sources:geometry", async (_event, sourceId) => {
+  const sources = await desktopCapturer.getSources({
+    types: ["window"],
+    thumbnailSize: { width: 1, height: 1 },
+    fetchWindowIcons: false,
+  });
+  const source = sources.find((s) => s.id === sourceId && !isTutorOwnedSource(s));
+  if (!source) return null;
+  const display = displayForSource(source);
+  const scale = Number(display.scaleFactor || 1);
+  const captureWidth = Math.min(1920, Math.round(display.bounds.width * scale));
+  const captureHeight = Math.round(captureWidth * (display.bounds.height / Math.max(1, display.bounds.width)));
+  return captureGeometry(source, display, captureWidth, captureHeight);
 });
 
 ipcMain.handle("window:toggle-expand", (_event, expanded) => {
@@ -156,7 +270,12 @@ ipcMain.handle("annotations:update", (_event, annotations) => {
   const list = annotations || [];
   console.log("[ANNOTATION OVERLAY] update received:", JSON.stringify(list));
   if (annotationWindow && !annotationWindow.isDestroyed()) {
-    annotationWindow.setAlwaysOnTop(true, "screen-saver");
+    const geometry = list.find((item) => item?.capture_geometry)?.capture_geometry;
+    if (geometry?.display_id) {
+      const display = screen.getAllDisplays().find((item) => String(item.id) === String(geometry.display_id));
+      if (display) annotationWindow.setBounds(display.bounds);
+    }
+    annotationWindow.setAlwaysOnTop(true, "floating");
     annotationWindow.showInactive();
     annotationWindow.webContents.send("annotations:render", list);
   }
@@ -178,11 +297,12 @@ if (!gotLock) {
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 
 app.on("second-instance", () => {
-  if (overlayWindow && !overlayWindow.isDestroyed()) {
-    if (overlayWindow.isMinimized()) overlayWindow.restore();
-    overlayWindow.showInactive();
-    overlayWindow.webContents.send("session:refresh");
-  }
+  if (!overlayWindow || overlayWindow.isDestroyed()) createOverlayWindow();
+  if (overlayWindow.isMinimized()) overlayWindow.restore();
+  overlayWindow.setAlwaysOnTop(true, "screen-saver");
+  overlayWindow.show();
+  overlayWindow.focus();
+  overlayWindow.webContents.send("session:refresh");
 });
 
 ipcMain.handle("session:get-launch-binding", () => ({
@@ -208,17 +328,23 @@ ipcMain.handle("window:get-overlay-rect", () => {
   ];
 });
 
+ipcMain.handle("window:open-console", () => {
+  return shell.openExternal(`${getApiBaseUrl()}/checkpoint3`);
+});
+
 ipcMain.handle("window:quit", () => {
   app.quit();
 });
 
 app.whenReady().then(() => {
+  startForegroundObserver();
   createOverlayWindow();
   createAnnotationWindow();
   registerShortcuts();
 });
 
 app.on("will-quit", () => {
+  if (foregroundObserver && !foregroundObserver.killed) foregroundObserver.kill();
   globalShortcut.unregisterAll();
 });
 

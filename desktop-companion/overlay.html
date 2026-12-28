@@ -6,52 +6,71 @@
   <link rel="stylesheet" href="overlay.css" />
 </head>
 <body>
-  <div class="overlay">
+  <div class="overlay" id="overlayShell">
     <div class="drag-bar">
-      <div class="brand">
+      <div class="status-chip" id="statusChip">
         <span class="avatar-dot" id="avatarDot"></span>
-        <strong>HunarVerse AI</strong>
-        <span class="status-pill" id="statusPill">READY</span>
+        <span class="status-pill" id="statusPill">Ready</span>
       </div>
       <div class="win-btns no-drag">
-        <button id="collapseBtn" title="Expand / Collapse">_</button>
-        <button id="endBtn" title="End Call">&times;</button>
+        <button id="consoleBtn" class="console-btn" title="Open Main Tutor Console">Console</button>
+        <button id="collapseBtn" class="icon-btn" title="Expand / Collapse">&minus;</button>
+        <button id="endBtn" class="icon-btn" title="Close Companion">&times;</button>
       </div>
     </div>
 
     <div class="body" id="expandedBody">
-      <!-- Live Curriculum Lesson Banner (populated from TeachingSessionManager) -->
-      <div id="lessonBanner" style="font-size:11px;color:#93c5fd;background:rgba(15,23,42,0.85);border:1px solid #1e3a5f;border-radius:8px;padding:6px 8px;margin-bottom:6px;display:none;">
-        <div id="lessonMeta" style="font-weight:600;"></div>
-        <div id="lessonStepMeta" style="color:#94a3b8;margin-top:2px;"></div>
+      <!-- Animated glowing red voice orb -->
+      <div class="orb-stage">
+        <div class="voice-orb" id="voiceOrb">
+          <span class="orb-ring orb-ring-outer"></span>
+          <span class="orb-ring orb-ring-inner"></span>
+          <span class="orb-core"></span>
+        </div>
+        <div class="waveform" id="waveform">
+          <span></span><span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span><span></span><span></span>
+        </div>
       </div>
 
-      <!-- Pre-call minimal selector -->
-      <div id="setupPane" class="setup-pane no-drag">
-        <select id="sourceSelect"></select>
-        <button id="startLiveBtn" class="start-btn">Start Live Session</button>
-      </div>
-
-      <!-- Active hands-free call pane (NO Ask / Watch / Check buttons) -->
-      <div id="activePane" class="active-pane hidden">
-        <div class="wave-row">
-          <div class="waveform" id="waveform">
-            <span></span><span></span><span></span><span></span><span></span>
-          </div>
+      <!-- Current lesson & step header -->
+      <div class="lesson-meta-block">
+        <div id="lessonStepTitle" class="step-title">Ready to learn</div>
+        <div id="captureSourceTitle" class="more-meta" aria-live="polite">Screen source: not selected</div>
+        <div id="instructionText" class="instruction">Connecting to your active lesson...</div>
+        <div id="lessonBanner" class="lesson-banner hidden">
+          <span id="lessonMeta"></span>
+          <span id="lessonStepMeta"></span>
           <span class="live-tag" id="liveTag">OBSERVING</span>
         </div>
-        <div class="instruction" id="instructionText">
-          Connecting to your active lesson...
+      </div>
+
+      <!-- Pre-call minimal setup pane -->
+      <div id="setupPane" class="setup-pane no-drag">
+        <select id="sourceSelect"></select>
+        <button id="startLiveBtn" class="btn-primary">Start Live Session</button>
+      </div>
+
+      <!-- Active hands-free controls -->
+      <div id="activePane" class="active-pane hidden no-drag">
+        <select id="activeSourceSelect" aria-label="Screen source override">
+          <option value="auto">Follow active window</option>
+        </select>
+        <button id="stopSpeakingBtn" class="btn-stop">Stop speaking</button>
+        <div class="btn-grid">
+          <button id="muteBtn" class="btn-ghost">Mute mic</button>
+          <button id="pauseBtn" class="btn-ghost">Pause</button>
+          <button id="highlightsBtn" class="btn-ghost">Hide highlights</button>
+          <button id="endCallBtn" class="btn-danger-soft">End session</button>
         </div>
-        <div class="call-bar no-drag" style="margin-bottom:6px;">
-          <button id="stepDoneBtn">Done / Next</button>
-          <button id="stepRepeatBtn">Repeat</button>
-          <button id="stepHelpBtn">Help</button>
-        </div>
-        <div class="call-bar no-drag">
-          <button id="muteBtn">Mute</button>
-          <button id="pauseBtn">Pause</button>
-          <button id="endCallBtn" class="end">End Call</button>
+        <button id="moreOptionsBtn" class="btn-more">More options</button>
+        <div id="moreOptionsPane" class="more-pane hidden">
+          <div class="more-row">
+            <button id="stepDoneBtn" class="btn-mini">Done / Next</button>
+            <button id="stepRepeatBtn" class="btn-mini">Repeat</button>
+            <button id="stepHelpBtn" class="btn-mini">Help</button>
+          </div>
+          <div class="more-meta" id="moreMetaText">Voice-first mode active</div>
         </div>
       </div>
     </div>

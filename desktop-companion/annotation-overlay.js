@@ -27,7 +27,7 @@ function renderAnnotations(annotations = []) {
       // Backend box_snapper already applies normalized padding; avoid double-padding!
       const padX = ann.already_padded === false ? 4 : 0;
       const padY = ann.already_padded === false ? 4 : 0;
-      box = {
+      box = mapNormalizedBoxToDisplay(nb, ann.capture_geometry) || {
         x1: Math.max(0, Math.round(nb.nx1 * window.innerWidth) - padX),
         y1: Math.max(0, Math.round(nb.ny1 * window.innerHeight) - padY),
         x2: Math.min(window.innerWidth, Math.round(nb.nx2 * window.innerWidth) + padX),
