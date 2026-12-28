@@ -1,0 +1,30 @@
+digraph Module26LiveRetrieval {
+  rankdir=LR;
+  node [shape=box, style="rounded,filled", fontname="Segoe UI", fontsize=10];
+  edge [fontname="Segoe UI", fontsize=8];
+
+  AskLive [label="/api/v1/demo/ask-live\n(shared_lesson_ctx)", fillcolor="#dbeafe"];
+  CheckAct [label="/api/v1/demo/check-action\n(allow_remote=False)", fillcolor="#dbeafe"];
+  LiveRet [label="live_retrieval.py\nretrieve_live_context()", fillcolor="#dcfce7"];
+  Cache [label="Objective & Query Cache\nCACHED_OBJECTIVE_HIT", fillcolor="#dcfce7"];
+  Vec [label="PgVectorStore Callback\n(parallel, 2.5s timeout)", fillcolor="#fef9c3"];
+  Neo [label="Neo4j AuraDB 1-Hop\n(selective, TLS, 2.5s)", fillcolor="#dcfce7"];
+  Comp [label="Compiled Evidence\nCOMPILED_FALLBACK_DEGRADED", fillcolor="#fed7aa"];
+  Asm [label="assemble_budgeted_context()\n420 tokens + Provenance", fillcolor="#dcfce7"];
+  Ctx [label="build_compact_prompt_context()\nNo [:280] slicing", fillcolor="#dcfce7"];
+  Prefetch [label="PREFETCH_HIT+105B", fillcolor="#e0e7ff"];
+  Fresh [label="Fresh Gemma+WinOCR", fillcolor="#e0e7ff"];
+
+  AskLive -> LiveRet;
+  CheckAct -> LiveRet [label="cache only"];
+  LiveRet -> Cache;
+  LiveRet -> Vec [label="parallel"];
+  LiveRet -> Neo [label="if relational"];
+  LiveRet -> Comp [label="fallback"];
+  Vec -> Asm;
+  Neo -> Asm;
+  Comp -> Asm;
+  Asm -> Ctx;
+  Ctx -> Prefetch;
+  Ctx -> Fresh;
+}

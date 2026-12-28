@@ -1,0 +1,11 @@
+digraph Module266Streaming {
+  rankdir=LR;
+  node [shape=box, style="rounded,filled", fontname="Segoe UI", fontsize=10];
+  edge [fontname="Segoe UI", fontsize=8];
+  LLM [label="Sarvam-105B SSE\nTTFT: 501.6ms", fillcolor="#dbeafe"];
+  Parser [label="IncrementalTutorStreamParser\nHeader-Safe • Multilingual", fillcolor="#dcfce7"];
+  Phrase [label="Validated Phrase #1\n702.9ms (No Metadata)", fillcolor="#fef9c3"];
+  TTS [label="Bulbul v4 Flash WS\nTTFA: 495.3ms", fillcolor="#dcfce7"];
+  Audio [label="First Audio Ready\n1697.5ms (Before LLM Done)", fillcolor="#e0e7ff"];
+  LLM -> Parser -> Phrase -> TTS -> Audio;
+}

@@ -1,0 +1,266 @@
+{
+  "audit_version": "1.0.0",
+  "read_only_production_audit": true,
+  "live_log_metrics": {
+    "logs_scanned": [
+      "task-100.log",
+      "task-1012.log",
+      "task-1018.log",
+      "task-1104.log",
+      "task-1138.log",
+      "task-1151.log",
+      "task-12.log",
+      "task-1201.log",
+      "task-1219.log",
+      "task-1274.log",
+      "task-1298.log",
+      "task-1343.log",
+      "task-1378.log",
+      "task-139.log",
+      "task-1604.log",
+      "task-1652.log",
+      "task-1655.log",
+      "task-1659.log",
+      "task-1728.log",
+      "task-1744.log",
+      "task-176.log",
+      "task-1850.log",
+      "task-1901.log",
+      "task-1953.log",
+      "task-1957.log",
+      "task-2090.log",
+      "task-2114.log",
+      "task-2154.log",
+      "task-2175.log",
+      "task-2181.log",
+      "task-2228.log",
+      "task-2231.log",
+      "task-2241.log",
+      "task-226.log",
+      "task-2319.log",
+      "task-2334.log",
+      "task-2340.log",
+      "task-237.log",
+      "task-2430.log",
+      "task-2519.log",
+      "task-2520.log",
+      "task-2548.log",
+      "task-2585.log",
+      "task-2593.log",
+      "task-26.log",
+      "task-2744.log",
+      "task-2765.log",
+      "task-2803.log",
+      "task-2805.log",
+      "task-2826.log",
+      "task-2835.log",
+      "task-2840.log",
+      "task-296.log",
+      "task-2965.log",
+      "task-2968.log",
+      "task-2989.log",
+      "task-2993.log",
+      "task-3.log",
+      "task-301.log",
+      "task-3043.log",
+      "task-3048.log",
+      "task-3049.log",
+      "task-3063.log",
+      "task-3078.log",
+      "task-378.log",
+      "task-38.log",
+      "task-405.log",
+      "task-439.log",
+      "task-489.log",
+      "task-546.log",
+      "task-552.log",
+      "task-592.log",
+      "task-634.log",
+      "task-657.log",
+      "task-675.log",
+      "task-685.log",
+      "task-720.log",
+      "task-727.log",
+      "task-740.log",
+      "task-746.log",
+      "task-76.log",
+      "task-788.log",
+      "task-830.log",
+      "task-87.log",
+      "task-926.log"
+    ],
+    "latencies": {
+      "stt_saaras_v4": {
+        "n": 23,
+        "p50_ms": 1607.8,
+        "p95_ms": 4483.33,
+        "min_ms": 954.0,
+        "max_ms": 4979.7
+      },
+      "reasoning_prefetch_105b": {
+        "n": 42,
+        "p50_ms": 2540.7,
+        "p95_ms": 5416.3,
+        "min_ms": 1486.7,
+        "max_ms": 5856.5
+      },
+      "prefetch_gemma4_vision": {
+        "n": 24,
+        "p50_ms": 1460.3,
+        "p95_ms": 3977.9,
+        "min_ms": 760.4,
+        "max_ms": 5595.6
+      },
+      "prefetch_winocr": {
+        "n": 24,
+        "p50_ms": 651.0,
+        "p95_ms": 1720.77,
+        "min_ms": 366.5,
+        "max_ms": 2249.4
+      },
+      "warm_ocr_background": {
+        "n": 41,
+        "p50_ms": 3780.0,
+        "p95_ms": 4856.4,
+        "min_ms": 1769.0,
+        "max_ms": 5360.4
+      },
+      "box_snapping": {
+        "n": 21,
+        "p50_ms": 0.14,
+        "p95_ms": 20.66,
+        "min_ms": 0.03,
+        "max_ms": 31.05
+      },
+      "tts_ttfa_bulbul_v4_ws": {
+        "n": 41,
+        "p50_ms": 613.2,
+        "p95_ms": 1451.0,
+        "min_ms": 462.1,
+        "max_ms": 4832.9
+      },
+      "tts_total_bulbul_v4_ws": {
+        "n": 41,
+        "p50_ms": 1228.7,
+        "p95_ms": 3877.5,
+        "min_ms": 888.6,
+        "max_ms": 5387.5
+      },
+      "end_to_end_turn": {
+        "n": 21,
+        "p50_ms": 7734.5,
+        "p95_ms": 10178.0,
+        "min_ms": 3975.9,
+        "max_ms": 11428.9
+      },
+      "cache_exact_hit_prep": {
+        "n": 29,
+        "p50_ms": 16.82,
+        "p95_ms": 81.31,
+        "min_ms": 5.73,
+        "max_ms": 170.15
+      }
+    },
+    "grounding": {
+      "total_turns": 21,
+      "snap_hits": 15,
+      "snap_misses": 6,
+      "snap_hit_rate": 0.7143,
+      "avg_boxes_when_hit": 2.67
+    },
+    "prefetch": {
+      "checks": 21,
+      "hits": 21,
+      "hit_rate": 1.0
+    },
+    "language_consistency": {
+      "logged_turns": 5,
+      "reply_matches_tts": 5,
+      "rate": 1.0
+    },
+    "sample_traces": [
+      {
+        "trace_type": "live_log_lang",
+        "source_log": "task-3048.log",
+        "stt_detected": "hi-IN",
+        "stt_prob": 1.0,
+        "reply_lang": "hi-IN",
+        "style": "hinglish",
+        "locked": false,
+        "reason": "explicit_or_model_switch",
+        "tts_lang": "hi-IN"
+      },
+      {
+        "trace_type": "live_log_lang",
+        "source_log": "task-3048.log",
+        "stt_detected": "hi-IN",
+        "stt_prob": 1.0,
+        "reply_lang": "hi-IN",
+        "style": "hinglish",
+        "locked": false,
+        "reason": "explicit_or_model_switch",
+        "tts_lang": "hi-IN"
+      },
+      {
+        "trace_type": "live_log_lang",
+        "source_log": "task-3078.log",
+        "stt_detected": "hi-IN",
+        "stt_prob": 1.0,
+        "reply_lang": "hi-IN",
+        "style": "native",
+        "locked": false,
+        "reason": "keep_default",
+        "tts_lang": "hi-IN"
+      },
+      {
+        "trace_type": "live_log_lang",
+        "source_log": "task-3078.log",
+        "stt_detected": "hi-IN",
+        "stt_prob": 1.0,
+        "reply_lang": "hi-IN",
+        "style": "native",
+        "locked": false,
+        "reason": "keep_default",
+        "tts_lang": "hi-IN"
+      },
+      {
+        "trace_type": "live_log_lang",
+        "source_log": "task-3078.log",
+        "stt_detected": "hi-IN",
+        "stt_prob": 0.747,
+        "reply_lang": "hi-IN",
+        "style": "native",
+        "locked": false,
+        "reason": "keep_default",
+        "tts_lang": "hi-IN"
+      }
+    ]
+  },
+  "deterministic_scenario_audit": {
+    "scenarios_tested": 5,
+    "turns_per_scenario": 10,
+    "total_scripted_turns": 50,
+    "progression_guard_accuracy": 1.0,
+    "premature_progression_rate": 0.0,
+    "lesson_context_injection_rate": 1.0,
+    "expected_outcome_availability_rate": 1.0,
+    "prompt_context_chars_avg": 1303.7,
+    "prompt_context_approx_tokens_avg": 325.9,
+    "educational_context_kept_ratio": 0.3132,
+    "turns_hitting_history_cap_6": 25
+  },
+  "unmeasured_metrics": {
+    "stt_wer_cer": "NOT_MEASURED \u2014 requires human-annotated reference audio transcripts.",
+    "precision_recall_mrr_ndcg_live_rag": "NOT_MEASURED \u2014 live GraphRAG retrieval is not invoked during ask-live turns.",
+    "misconception_detection_f1": "NOT_MEASURED \u2014 requires labeled real-learner misconception dataset.",
+    "bbox_iou": "NOT_MEASURED \u2014 requires pixel ground-truth boxes across multi-app corpus.",
+    "pre_post_learning_effectiveness": "NOT_MEASURED \u2014 requires human learner study (not simulated).",
+    "cpu_memory_profile": "NOT_MEASURED \u2014 no continuous profiler attached during live Electron sessions.",
+    "delayed_retention": "NOT_MEASURED \u2014 requires longitudinal human learner testing."
+  },
+  "graph_artifacts": {
+    "dot": "C:\\Users\\sahai\\Desktop\\GenAI proj\\HunarVerse AI\\docs\\graphs\\graph-tutor-connectivity-audit.dot",
+    "png": "C:\\Users\\sahai\\Desktop\\GenAI proj\\HunarVerse AI\\docs\\graphs\\graph-tutor-connectivity-audit.png",
+    "renderer": "pillow_fallback"
+  }
+}

@@ -1,0 +1,24 @@
+digraph TutorIntelLatencyAudit {
+  rankdir=TB;
+  node [shape=box, style="rounded,filled", fillcolor="#1e293b", fontcolor="#f8fafc", color="#38bdf8", fontname="Helvetica"];
+  edge [color="#94a3b8", fontname="Helvetica", fontsize=10];
+
+  MIC [label="Electron Mic VAD\n+ Frame Capture"];
+  STT [label="Saaras v4 STT"];
+  PF [label="_has_complete_prefetch()\ngemma=2.1-6.0s | winocr=1.2-2.7s", color="#fbbf24"];
+  CACHE [label="cp3_cache EXACT_HIT\nP0: stale 'Design' tab text", fillcolor="#3f1d2e", color="#fb7185"];
+  CTX [label="build_compact_prompt_context()\nP1: [:90] trunc + pending_q wiped", fillcolor="#3f1d2e", color="#fb7185"];
+  SYS [label="pedagogy.py system prompt\nP1: 4942 chars (~1235 tok)", color="#fbbf24"];
+  LLM [label="Sarvam-105B SSE Producer\ncontrolled=388-647ms | live outlier=7176ms", color="#fbbf24"];
+  TTS [label="Bulbul v4 WS Consumer (x3 fresh WS)\nP1: 2.1s ctrl / 7.1s live", fillcolor="#3f1d2e", color="#fb7185"];
+  APPLY [label="apply_pedagogical_decision()\nP0: ADVANCE_LESSON blocked by\nSPONTANEOUS_QUESTION + NOT_ASSESSED", fillcolor="#3f1d2e", color="#fb7185"];
+  DIAG [label="TUTOR_DIAG_TRACE=true\n(opt-in JSONL, default off)", fillcolor="#0f172a", color="#34d399"];
+
+  MIC -> STT -> PF -> CTX;
+  CACHE -> CTX;
+  SYS -> LLM;
+  CTX -> LLM;
+  LLM -> TTS [label="phrase_q (overlap=1866ms)"];
+  LLM -> APPLY [label="on clean done"];
+  APPLY -> DIAG;
+}

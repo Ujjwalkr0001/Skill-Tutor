@@ -1,0 +1,38 @@
+digraph Module26_6_2_AsyncStreaming {
+  rankdir=LR;
+  node [shape=box, style="rounded,filled", fillcolor="#1e293b", fontcolor="#f8fafc", color="#38bdf8", fontname="Helvetica"];
+  edge [color="#94a3b8", fontname="Helvetica", fontsize=10];
+
+  subgraph cluster_electron {
+    label="Electron Companion (overlay.js)";
+    color="#f43f5e";
+    E_VAD [label="Mic VAD + Frame Capture\nactiveControllers Map[genId]"];
+    E_PLAY [label="streamQueue -> drainStreamQueue\nAnnotation Continuity"];
+    E_ACK [label="sendPlaybackAck()\nstarted | completed | interrupted"];
+  }
+
+  subgraph cluster_backend {
+    label="FastAPI (/api/v1/demo/ask-live-stream)";
+    color="#38bdf8";
+    B_STT [label="Saaras v4 STT\n(reused on fallback)"];
+    B_PF [label="_has_complete_prefetch()\nbounded 2.5s wait\nrejects OCR-only / no luma"];
+    B_PROD [label="Producer Task\nstream_sarvam_105b_sse()\nIncrementalTutorStreamParser"];
+    B_PQ [label="phrase_q\nasyncio.Queue(maxsize=3)", shape=cylinder, fillcolor="#0f172a"];
+    B_CONS [label="Consumer Task\n_synthesize_unified_tts()\nBulbul v4 WS"];
+    B_OQ [label="out_q\nasyncio.Queue(maxsize=4)", shape=cylinder, fillcolor="#0f172a"];
+    B_STATE [label="Delivery-Aware Commit\nclean -> apply_pedagogical_decision()\npartial -> record_conversation_turn()"];
+    B_FB [label="/api/v1/demo/ask-live\nprecomputed_transcript", fillcolor="#3f1d2e", color="#fb7185"];
+  }
+
+  E_VAD -> B_STT [label="POST SSE + AbortSignal"];
+  B_STT -> B_PF;
+  B_PF -> B_FB [label="fallback_allowed=true\n(no double STT)", style=dashed, color="#fb7185"];
+  B_PF -> B_PROD [label="complete hit"];
+  B_PROD -> B_PQ [label="backpressure"];
+  B_PQ -> B_CONS [label="ordered phrases"];
+  B_CONS -> B_OQ [label="MP3 + clear_annotations"];
+  B_OQ -> E_PLAY [label="SSE phrase"];
+  E_PLAY -> E_ACK;
+  E_ACK -> B_STATE [label="POST /playback-ack"];
+  B_CONS -> B_STATE [label="on done / disconnect"];
+}

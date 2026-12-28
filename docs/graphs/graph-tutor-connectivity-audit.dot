@@ -1,0 +1,49 @@
+digraph TutorConnectivityAudit {
+  rankdir=LR;
+  node [shape=box, style="rounded,filled", fontname="Segoe UI", fontsize=10];
+  edge [fontname="Segoe UI", fontsize=8];
+
+  // Offline Preparation Pipeline (Connected)
+  Goal [label="Learning Goal\n(checkpoint3.html)", fillcolor="#dbeafe"];
+  M10 [label="M10 Resource Discovery\nTavily + YouTube", fillcolor="#dcfce7"];
+  M11 [label="M11/11.1/11.2\nAcquire + yt-dlp + FFmpeg", fillcolor="#dcfce7"];
+  KU [label="Knowledge Units\n+ Sarvam Embeddings", fillcolor="#dcfce7"];
+  PgV [label="Neon pgvector\n(768-dim SQL)", fillcolor="#fef9c3"];
+  Neo [label="Neo4j AuraDB\nProcedural Graph", fillcolor="#fef9c3"];
+  Cache [label="SkillPrepCache\ndata/cp3_cache/", fillcolor="#dcfce7"];
+  Plan [label="Curriculum Plan\n+ Expected Outcomes", fillcolor="#dcfce7"];
+
+  // Live Runtime Pipeline
+  Runtime [label="TeachingSessionManager\n(IN-MEMORY ONLY)", fillcolor="#fed7aa"];
+  Overlay [label="Electron Overlay\nVAD + Mic + Barge-in", fillcolor="#dcfce7"];
+  Prefetch [label="/demo/prefetch-screen\nGemma4 + WinOCR", fillcolor="#dcfce7"];
+  AskLive [label="/demo/ask-live\nPREFETCH_HIT+105B", fillcolor="#dcfce7"];
+  TTS [label="Bulbul v4 Flash WS\nshubh_enhi_ads", fillcolor="#dcfce7"];
+  Annot [label="box_snapper.py\n+ Overlay Rect Filter", fillcolor="#dcfce7"];
+  CheckAct [label="/demo/check-action\nVision Diff Judge", fillcolor="#fed7aa"];
+  M08 [label="M08/M09 Verification\nOpenCV / Loss Executor", fillcolor="#fee2e2"];
+  Freeform [label="Freeform Q&A\n(no lesson/history)", fillcolor="#fee2e2"];
+
+  // Active Offline Flow
+  Goal -> M10 -> M11 -> KU -> Plan;
+  KU -> PgV [label="write"];
+  KU -> Neo [label="write"];
+  Plan -> Cache [label="atomic save"];
+  Plan -> Runtime [label="start_session()"];
+
+  // Active Live Flow
+  Overlay -> Prefetch [label="350ms speech debounce"];
+  Overlay -> AskLive [label="audio + frames"];
+  Runtime -> AskLive [label="compact ctx (280c edu, 3 turns)", color="#ea580c", style=dashed];
+  AskLive -> Annot [label="OCR IDs only"];
+  AskLive -> TTS [label="effective_lang"];
+  Overlay -> CheckAct [label="1.5s settle"];
+  AskLive -> Runtime [label="apply_pedagogical_decision"];
+
+  // Disconnected / Missing Live Links
+  PgV -> AskLive [label="NOT CALLED LIVE", color="#dc2626", style=dashed, fontcolor="#dc2626"];
+  Neo -> AskLive [label="NOT CALLED LIVE", color="#dc2626", style=dashed, fontcolor="#dc2626"];
+  M08 -> CheckAct [label="NOT CALLED LIVE", color="#dc2626", style=dashed, fontcolor="#dc2626"];
+  Runtime -> Freeform [label="NO MEMORY / NO CTX", color="#dc2626", style=dashed, fontcolor="#dc2626"];
+  Runtime -> PgV [label="NO SESSION PERSISTENCE", color="#dc2626", style=dashed, fontcolor="#dc2626"];
+}

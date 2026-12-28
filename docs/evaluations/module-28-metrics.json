@@ -1,0 +1,39 @@
+{
+  "total_golden_cases": 100,
+  "live_evaluated_stratified_cases": 10,
+  "baseline_metrics": {
+    "n_cases": 10.0,
+    "strategy_selection_accuracy": 0.6,
+    "assessment_accuracy": 0.7,
+    "direct_answer_relevance": 1.0,
+    "unnecessary_repetition_rate": 0.0,
+    "stale_label_leak_rate": 0.0,
+    "premature_advance_rate": 0.0,
+    "missed_advance_rate": 0.1,
+    "question_mark_invariant_rate": 0.9,
+    "fabricated_verification_rate": 0.0
+  },
+  "m28_metrics": {
+    "n_cases": 10.0,
+    "strategy_selection_accuracy": 0.6,
+    "assessment_accuracy": 0.8,
+    "direct_answer_relevance": 1.0,
+    "unnecessary_repetition_rate": 0.0,
+    "stale_label_leak_rate": 0.0,
+    "premature_advance_rate": 0.1,
+    "missed_advance_rate": 0.1,
+    "question_mark_invariant_rate": 1.0,
+    "fabricated_verification_rate": 0.0
+  },
+  "neon_m27_live_verification": {
+    "ok": true,
+    "saved": true,
+    "stale_write_rejected": true,
+    "reloaded_version": 2,
+    "cross_learner_blocked": true,
+    "idempotent_first_insert": true,
+    "idempotent_duplicate_ignored": true,
+    "delivery_ack_updated": true,
+    "final_event_status": "PLAYBACK_COMPLETED"
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "audit_type": "read_only_post_module_26_repetition_investigation",
+  "source_log": "task-3316.log",
+  "session_id": "ts_3d86b79abf21",
+  "total_voice_turns_traced": 9,
+  "mode": "SCREEN_INTERACTIVE (curriculum bound)",
+  "repetition_metrics": {
+    "consecutive_same_concept_turns_s1": "4/4 (100.0%) — Home/Insert/Design repeated verbatim across turns 1-4",
+    "unjustified_repetition_rate": 0.4444,
+    "exact_duplicate_speak_audio_events": 4,
+    "extra_demo_speak_calls_after_ask_live": 11,
+    "tts_voice_fallback_switches_to_priya": 3,
+    "cross_skill_hallucination_turns_design_tab": 4
+  },
+  "pedagogy_metrics": {
+    "intent_distribution": {
+      "SPONTANEOUS_QUESTION": 4,
+      "COMPLETION_REPORT": 3,
+      "NEXT_TOPIC_REQUEST": 1,
+      "CLARIFICATION_REQUEST": 1
+    },
+    "action_distribution": {
+      "INTRODUCE_TOPIC": 1,
+      "EXPLAIN_CONCEPT": 3,
+      "VERIFY_UNDERSTANDING": 3,
+      "ASK_CONCEPTUAL_QUESTION": 1,
+      "ADVANCE_LESSON": 1
+    },
+    "assessment_not_assessed_count": 8,
+    "assessment_not_assessed_rate": 0.8889,
+    "mastery_driven_advances": 0,
+    "explicit_skip_advances": 1,
+    "completion_reports_assessed_as_demonstrated": "0/3 (0.0%)",
+    "cross_questions_asked": 0,
+    "practical_tasks_assigned": 0
+  },
+  "retrieval_metrics": {
+    "live_retrieval_calls": 9,
+    "status_counts": {
+      "LIVE_GRAPHRAG": 1,
+      "LIVE_VECTOR_ONLY": 7,
+      "COMPILED_FALLBACK_DEGRADED": 1
+    },
+    "neo4j_timeouts": 1,
+    "cross_skill_filter_present_in_pgvector_sql": false,
+    "retrieval_latency_ms": {
+      "p50": 1765.41,
+      "p95": 3490.93,
+      "min": 1229.54,
+      "max": 3490.93
+    }
+  },
+  "latency_ms": {
+    "end_to_end_p50": 9584.2,
+    "end_to_end_p95": 20162.7,
+    "end_to_end_min": 6515.7,
+    "end_to_end_max": 20162.7,
+    "stt_p50": 1606.7,
+    "reasoning_105b_p50": 1885.9,
+    "tts_total_p50": 1846.2
+  },
+  "grounding_and_state": {
+    "lesson_context_availability_rate": 1.0,
+    "snap_hit_rate": 0.5556,
+    "previous_session_404_on_restart": true,
+    "concurrent_check_action_calls": 3,
+    "fresh_vs_prefetch_parity": "NOT_MEASURED — all 9 live turns hit PREFETCH_HIT+105B"
+  },
+  "unmeasured_metrics": {
+    "semantic_embedding_repetition_cosine": "NOT_MEASURED — evaluated lexically/conceptually from live transcripts",
+    "human_learner_comprehension_gain": "NOT_MEASURED — no human study executed"
+  }
+}
