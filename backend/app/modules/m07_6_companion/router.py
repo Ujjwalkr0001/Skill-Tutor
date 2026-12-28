@@ -286,7 +286,7 @@ async def companion_observe_fast(
         and bool(settings.sarvam_api_key.get_secret_value().strip())
     )
     if synthesize_audio and not rt.is_muted and has_key:
-        cached = _TTS_CACHE.get(language, "priya", feedback.spoken_feedback)
+        cached = _TTS_CACHE.get(language, settings.sarvam_tts_speaker, feedback.spoken_feedback)
         if cached is not None:
             audio_b64 = cached
             tts_ms = 0.3
@@ -297,9 +297,9 @@ async def companion_observe_fast(
                     settings=settings,
                     text=feedback.spoken_feedback,
                     language_code=language,
-                    speaker="priya",
+                    speaker=settings.sarvam_tts_speaker,
                 )
-                _TTS_CACHE.put(language, "priya", feedback.spoken_feedback, audio_b64)
+                _TTS_CACHE.put(language, settings.sarvam_tts_speaker, feedback.spoken_feedback, audio_b64)
                 _PROFILER.record("tts_ms", tts_ms)
                 _ACTIVITY_TRACKER.record(
                     session_id=session_id,

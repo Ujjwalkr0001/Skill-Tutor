@@ -88,7 +88,7 @@ async def get_live_engine_status(
 
 @router.post("/api/v1/live/sessions/start", response_model=LiveSession)
 async def start_live_session_endpoint(
-    lesson_id: str = "demo_ppt_object_animations",
+    lesson_id: str = "",
     preferred_language: str = "hi-IN",
     media_source_type: str = "DESKTOP_SCREEN",
 ) -> LiveSession:

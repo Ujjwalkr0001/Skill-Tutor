@@ -42,10 +42,10 @@ class LiveSession(BaseModel):
     """Persistent live session maintaining independent audio/visual/learning dimensions."""
 
     session_id: str
-    learner_id: str = "demo_learner"
-    goal_id: str = "demo_goal"
-    lesson_id: str = "demo_ppt_object_animations"
-    current_step_id: str = "open_animations_tab"
+    learner_id: str = ""
+    goal_id: str = ""
+    lesson_id: str = ""
+    current_step_id: str = ""
     preferred_language: str = "hi-IN"
     media_source_type: str = "DESKTOP_SCREEN"
 

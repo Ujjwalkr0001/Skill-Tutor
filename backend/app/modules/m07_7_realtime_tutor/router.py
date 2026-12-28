@@ -130,7 +130,7 @@ async def evaluate_semantic_state(
             and intervention decision.
 
     Edge Cases Considered:
-        - Works identically for PowerPoint, Excel formulas, and camera-based drawing tasks.
+        - Works identically across screen, camera, and conversational tasks.
     """
     now_ms = time.monotonic() * 1000.0
     sid = observed.session_id
@@ -257,8 +257,27 @@ async def live_call_tick(
             "change_detect_ms": detect_ms,
         }
 
-    session = demo_router._SESSION_MANAGER.get_or_create_session(session_id, language=language)
-    current_step = demo_router._SESSION_MANAGER.get_current_step(session)
+    from backend.app.modules.m12_checkpoint3.lesson_runtime import SESSION_MANAGER as cp3_sessions
+
+    cp3_session = cp3_sessions.get_session(session_id)
+    if cp3_session is None:
+        return {
+            "skipped": False,
+            "ui_status": "NO_LESSON_GOAL",
+            "should_speak": False,
+            "caption": "",
+            "audio_base64": None,
+            "intervention": {
+                "intervention_type": "WAIT",
+                "should_speak": False,
+                "reason_codes": ["NO_LESSON_GOAL"],
+            },
+            "ocr_ms": 0.0,
+            "llm_ms": 0.0,
+            "tts_ms": None,
+            "total_ms": round((time.perf_counter() - t0) * 1000, 1),
+        }
+    current_step = cp3_sessions.get_current_step(session_id)
 
     observed_raw = await asyncio.to_thread(
         extract_screen_observations,
@@ -267,6 +286,7 @@ async def live_call_tick(
         allow_cache=True,
         max_cache_age_s=6.0,
         non_blocking=True,
+        generic_perception=True,
     )
     if observed_raw is None:
         return {
@@ -275,7 +295,7 @@ async def live_call_tick(
             "should_speak": False,
             "reason": "OCR_BUSY_DROPPED_STALE_TICK",
         }
-    session.last_observed_state = observed_raw
+    cp3_session.current_observed_state["screen_summary"] = str(observed_raw)
     print(
         f"[LIVE DEBUG: OCR] session={session_id} app={observed_raw.application_name} "
         f"tab={observed_raw.active_ui_tab} conf={observed_raw.confidence} "
@@ -284,28 +304,38 @@ async def live_call_tick(
         flush=True,
     )
 
-    # FAIL CLOSED: never hallucinate PowerPoint progress or speak on unrelated/uncertain screens
-    if observed_raw.application_name != "Microsoft PowerPoint" or observed_raw.active_ui_tab in (
-        "APPLICATION_MISMATCH",
-        "UNCERTAIN",
-    ):
-        ui_st = (
-            "APPLICATION_MISMATCH"
-            if observed_raw.active_ui_tab == "APPLICATION_MISMATCH"
-            else "INSUFFICIENT_EVIDENCE"
-        )
+    # Verify only against the persisted step result. Application identity is not
+    # a correctness condition; unclear evidence is never treated as success.
+    expected_results = [
+        str(current_step.expected_post_state or "").strip(),
+        *[str(v).strip() for v in current_step.observable_completion_conditions if str(v).strip()],
+    ]
+    observed_text = " ".join(
+        [
+            *observed_raw.visible_text,
+            *observed_raw.visible_ui_elements,
+            observed_raw.current_application_state,
+            *observed_raw.supporting_evidence,
+        ]
+    ).casefold()
+    clear = bool(observed_text.strip()) and observed_raw.confidence >= 0.35
+    matched = clear and any(
+        result.casefold() in observed_text for result in expected_results if result
+    )
+    ui_st = "VERIFIED" if matched else ("INSUFFICIENT_EVIDENCE" if not clear else "ACTION_NOT_VERIFIED")
+    if matched:
+        cp3_sessions.advance_step(session_id)
+    else:
         diag = {
             "session_id": session_id,
             "captured_at_monotonic": time.monotonic(),
-            "detected_application": observed_raw.application_name,
-            "active_ui_tab": observed_raw.active_ui_tab,
             "raw_ocr_sample": observed_raw.visible_text[:25],
             "supporting_evidence": observed_raw.supporting_evidence,
             "ocr_provider": observed_raw.provider_name,
             "mock_mode_setting": settings.mock_mode,
             "ui_status": ui_st,
             "should_speak": False,
-            "reason": "FAIL_CLOSED_UNRELATED_OR_UNCERTAIN_SCREEN",
+            "reason": "EXPECTED_SCREEN_RESULT_NOT_VERIFIED",
         }
         _LAST_DIAGNOSTICS[session_id] = diag
         return {
@@ -326,6 +356,32 @@ async def live_call_tick(
             "tts_ms": None,
             "total_ms": round((time.perf_counter() - t0) * 1000, 1),
         }
+
+    _LAST_DIAGNOSTICS[session_id] = {
+        "session_id": session_id,
+        "ui_status": ui_st,
+        "should_speak": False,
+        "ocr_ms": observed_raw.ocr_latency_ms,
+        "total_ms": round((time.perf_counter() - t0) * 1000, 1),
+    }
+    return {
+        "skipped": False,
+        "ui_status": ui_st,
+        "should_speak": False,
+        "caption": "",
+        "audio_base64": None,
+        "current_step": current_step.model_dump(mode="json"),
+        "observed_state": observed_raw.model_dump(mode="json"),
+        "intervention": {
+            "intervention_type": "ADVANCE_STEP",
+            "should_speak": False,
+            "reason_codes": ["EXPECTED_SCREEN_RESULT_VERIFIED"],
+        },
+        "ocr_ms": observed_raw.ocr_latency_ms,
+        "llm_ms": 0.0,
+        "tts_ms": None,
+        "total_ms": round((time.perf_counter() - t0) * 1000, 1),
+    }
 
     universal = UniversalObservedState(
         session_id=session_id,
@@ -418,6 +474,13 @@ async def live_call_tick(
             language=language,
         )
         caption = fb.spoken_feedback
+        from backend.app.modules.m07_8_live_conversation.incremental_tutor_stream import (
+            decode_structured_speech,
+            looks_like_structured_reply,
+        )
+        if looks_like_structured_reply(caption):
+            structured = decode_structured_speech(caption)
+            caption = str(structured.get("speech") or "").strip() if structured else ""
         llm_ms = fb.reasoning_latency_ms
         llm_model = fb.reasoning_model
 
@@ -431,7 +494,7 @@ async def live_call_tick(
                     settings=settings,
                     text=caption,
                     language_code=language,
-                    speaker="priya",
+                    speaker=settings.sarvam_tts_speaker,
                 )
             except (ConfigurationError, ProviderError):
                 audio_b64 = None
@@ -439,7 +502,8 @@ async def live_call_tick(
         _LAST_SPOKEN_KEY[session_id] = spoken_key
         memory.last_intervention_delivered_at_ms = now_ms
         if fb.advance_step:
-            current_step = demo_router._SESSION_MANAGER.advance_step(session)
+            # The teaching session owns progression; a policy hint alone is not verification.
+            current_step = cp3_sessions.get_current_step(session_id)
 
     ui_status = (
         "TUTOR_SPEAKING"
@@ -522,11 +586,11 @@ async def get_live_diagnostics(
             "live_ocr_provider": "RapidOCR (ONNX CPU)",
             "live_ocr_model": "rapidocr-onnxruntime",
             "live_llm_provider": "Sarvam AI" if has_sarvam else "deterministic-fallback",
-            "live_llm_model": "sarvam-105b-conversations" if has_sarvam else "rule-based",
+            "live_llm_model": settings.sarvam_text_model if has_sarvam else "rule-based",
             "live_stt_provider": "Sarvam AI" if has_sarvam else "UNCONFIGURED",
-            "live_stt_model": "saaras:v4" if has_sarvam else "none",
+            "live_stt_model": settings.sarvam_stt_model if has_sarvam else "none",
             "live_tts_provider": "Sarvam AI" if has_sarvam else "UNCONFIGURED",
-            "live_tts_model": BULBUL_MODEL if has_sarvam else "none",
+            "live_tts_model": settings.sarvam_tts_model if has_sarvam else "none",
         },
         "latest_observation": _LAST_DIAGNOSTICS.get(session_id),
     }

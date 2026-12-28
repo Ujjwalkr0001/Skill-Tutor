@@ -38,7 +38,7 @@ class LiveSessionManager:
 
     def start_session(
         self,
-        lesson_id: str = "demo_ppt_object_animations",
+        lesson_id: str = "",
         preferred_language: str = "hi-IN",
         media_source_type: str = "DESKTOP_SCREEN",
         session_id: str | None = None,

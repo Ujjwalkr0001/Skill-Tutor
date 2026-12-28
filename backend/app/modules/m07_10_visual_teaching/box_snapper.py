@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import math
 import time
 from typing import Any
@@ -258,10 +259,10 @@ def build_indexed_word_boxes(
             Maximum number of indexed UI entries formatted for the LLM prompt.
 
     Processing:
-        1. Keep non-empty UI tokens and multi-word line labels (length 2..40, e.g.
-           `"Debug Console"`).
-        2. Sort elements **row-wise, left-to-right** using vertical row buckets (`round(ny1*55)`).
-        3. Assign stable sequential IDs (`B0`, `B1`, ...) and format a compact table.
+        1. Keep non-empty OCR tokens and discard punctuation-only noise.
+        2. Group nearby words into positional lines before assigning any IDs.
+        3. Sort grouped elements **row-wise, left-to-right**.
+        4. Assign stable sequential IDs (`B0`, `B1`, ...) and format a compact table.
 
     Output:
         tuple[dict[str, dict[str, Any]], str]:
@@ -272,8 +273,8 @@ def build_indexed_word_boxes(
         - Preserves full multi-word bounding boxes so phrases like `"Debug Console"`
           are covered completely in a single ID.
     """
-    # Allow 1-char alphanumeric labels (e.g. Excel column headers A/B/C, row 1/2)
-    # while still skipping noisy punctuation-only OCR specks.
+    # Allow 1-char alphanumeric labels (for grids and compact controls) while
+    # still skipping noisy punctuation-only OCR specks.
     filtered = [
         b
         for b in word_boxes
@@ -282,19 +283,102 @@ def build_indexed_word_boxes(
             or 2 <= len(str(b.get("text", "")).strip()) <= 40
         )
     ]
-    # Sort row-wise top-to-bottom, then left-to-right
-    filtered.sort(key=lambda b: (round(float(b["ny1"]) * 55), float(b["nx1"])))
+    grouped = _group_ocr_elements(filtered)
 
     id_map: dict[str, dict[str, Any]] = {}
     lines: list[str] = []
-    for box in filtered:
+    for box in grouped:
         text = str(box["text"]).strip()
         bid = f"B{len(id_map)}"
         id_map[bid] = box
-        lines.append(f"{bid}: {text}")
+        control_type = str(box.get("control_type") or box.get("type") or "unknown")
+        region = str(box.get("region") or box.get("screen_region") or "unknown")
+        parent = str(box.get("parent") or box.get("parent_label") or "unknown")
+        box["control_type"] = control_type
+        box["region"] = region
+        box["parent"] = parent
+        lines.append(
+            f'{bid}: {text} | control_type={control_type} | region={region} | parent={parent}'
+        )
         if len(id_map) >= max_items:
             break
     return id_map, "\n".join(lines)
+
+
+def _group_ocr_elements(boxes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Group OCR words into positional rows/elements before IDs are assigned."""
+    if not boxes:
+        return []
+
+    # Remove duplicate OCR observations from tiled/overlapping captures while
+    # preserving the first box's metadata.
+    unique: list[dict[str, Any]] = []
+    for box in boxes:
+        text = str(box.get("text", "")).strip()
+        cx = (float(box["nx1"]) + float(box["nx2"])) / 2.0
+        cy = (float(box["ny1"]) + float(box["ny2"])) / 2.0
+        duplicate = any(
+            text.casefold() == str(prev.get("text", "")).strip().casefold()
+            and abs(cx - ((float(prev["nx1"]) + float(prev["nx2"])) / 2.0)) <= 0.006
+            and abs(cy - ((float(prev["ny1"]) + float(prev["ny2"])) / 2.0)) <= 0.006
+            for prev in unique
+        )
+        if not duplicate:
+            unique.append(dict(box))
+
+    unique.sort(key=lambda b: (((float(b["ny1"]) + float(b["ny2"])) / 2.0), float(b["nx1"])))
+    rows: list[list[dict[str, Any]]] = []
+    for box in unique:
+        cy = (float(box["ny1"]) + float(box["ny2"])) / 2.0
+        height = max(0.001, float(box["ny2"]) - float(box["ny1"]))
+        row = next(
+            (
+                candidate
+                for candidate in reversed(rows)
+                if abs(cy - ((float(candidate[-1]["ny1"]) + float(candidate[-1]["ny2"])) / 2.0))
+                <= max(0.012, height * 0.7)
+            ),
+            None,
+        )
+        if row is None:
+            rows.append([box])
+        else:
+            row.append(box)
+
+    grouped: list[dict[str, Any]] = []
+    for row_index, row in enumerate(rows):
+        row.sort(key=lambda b: float(b["nx1"]))
+        current: dict[str, Any] | None = None
+        for box in row:
+            text = str(box["text"]).strip()
+            if current is None:
+                current = dict(box)
+                current["line_index"] = row_index
+                continue
+            gap = float(box["nx1"]) - float(current["nx2"])
+            current_text = str(current["text"]).strip()
+            # Join adjacent words into a line only when neither token is a
+            # compact alphanumeric element (e.g. a cell/header token).
+            joinable = (
+                gap <= 0.008
+                and not any(ch.isspace() for ch in current_text + text)
+                and len(current_text) > 2
+                and len(text) > 2
+            )
+            if joinable:
+                current["text"] = f"{current_text} {text}"
+                current["nx2"] = max(float(current["nx2"]), float(box["nx2"]))
+                current["ny1"] = min(float(current["ny1"]), float(box["ny1"]))
+                current["ny2"] = max(float(current["ny2"]), float(box["ny2"]))
+            else:
+                grouped.append(current)
+                current = dict(box)
+                current["line_index"] = row_index
+        if current is not None:
+            grouped.append(current)
+
+    grouped.sort(key=lambda b: (int(b.get("line_index", 0)), float(b["nx1"])))
+    return grouped
 
 
 def parse_id_selection_response(
@@ -333,9 +417,34 @@ def parse_id_selection_response(
     """
     import re
 
+    from backend.app.modules.m07_8_live_conversation.incremental_tutor_stream import (
+        decode_structured_speech,
+        looks_like_structured_reply,
+    )
+
+    if looks_like_structured_reply(raw_text):
+        structured = decode_structured_speech(raw_text)
+        if structured is None:
+            return "", [], "MISS"
+        raw_text = json.dumps(structured, ensure_ascii=False)
+
     spoken_lines: list[str] = []
     candidate_ids: list[str] = []
+    structured_speech: str | None = None
+    try:
+        parsed = json.loads(raw_text.strip())
+        if isinstance(parsed, dict) and ("speech" in parsed or "target_ids" in parsed):
+            structured_speech = str(parsed.get("speech") or "").strip()
+            raw_targets = parsed.get("target_ids")
+            if isinstance(raw_targets, list):
+                candidate_ids.extend(str(item).strip().upper() for item in raw_targets)
+    except (ValueError, TypeError):
+        pass
+    if structured_speech is not None:
+        spoken_lines.append(structured_speech)
     for line in raw_text.splitlines():
+        if structured_speech is not None:
+            break
         clean = line.strip().strip("`")
         if not clean:
             continue
@@ -351,7 +460,7 @@ def parse_id_selection_response(
         else:
             spoken_lines.append(clean)
 
-    spoken = " ".join(spoken_lines).strip()
+    spoken = sanitize_spoken_text(" ".join(spoken_lines).strip(), candidate_ids, id_map)
     selected: list[dict[str, Any]] = []
     seen: set[str] = set()
     for bid in candidate_ids:
@@ -374,6 +483,31 @@ def parse_id_selection_response(
         )
     status = "HIT" if selected else "MISS"
     return spoken, selected, status
+
+
+def sanitize_spoken_text(
+    text: str,
+    issued_target_ids: list[str] | tuple[str, ...] | set[str],
+    id_map: dict[str, dict[str, Any]],
+) -> str:
+    """Remove this turn's opaque IDs while preserving visible labels such as cell B1."""
+    import re
+
+    cleaned = " ".join(str(text or "").split()).strip()
+    for target_id in issued_target_ids:
+        tid = str(target_id).strip().upper()
+        if not tid or tid not in id_map:
+            continue
+        visible_label = str(id_map[tid].get("text", "")).strip().upper()
+        if visible_label == tid:
+            continue
+        cleaned = re.sub(
+            rf"(?<![A-Za-z0-9_]){re.escape(tid)}(?![A-Za-z0-9_])",
+            "",
+            cleaned,
+            flags=re.IGNORECASE,
+        )
+    return " ".join(cleaned.split()).strip()
 
 
 def filter_overlay_boxes(
@@ -527,13 +661,14 @@ def snap_label_to_exact_box(
         3. **CRITICAL FIX:** For short ambiguous labels (`len <= 2`, e.g. `"A"`, `"B"`, `"1"`),
            NEVER fall back to substring (`"a" in "draw"`) or fuzzy matching — return
            `(None, "AMBIGUOUS_TARGET")` or `(None, "NONE")` instead of highlighting `"Draw"`.
-        4. For longer labels (`len >= 3`), allow bounded substring then fuzzy fallback.
+        4. For all labels, refuse substring and fuzzy fallback; only refine the
+           exact element selected by ID.
         5. Apply visible padding and clamp to `[0.0, 1.0]`.
 
     Output:
         tuple[list[float] | None, str]:
             `(padded_norm_bbox, source_tag)` where `source_tag` is `WINOCR_EXACT`,
-            `WINOCR_SUBSTRING`, `WINOCR_FUZZY`, `AMBIGUOUS_TARGET`, `GEMMA_FALLBACK`, or `NONE`.
+            `AMBIGUOUS_TARGET`, or `NONE`.
 
     Edge Cases Considered:
         - Single-character `"A"` NEVER matches `"Draw"`, `"Format"`, or `"Name Box"`.
@@ -576,50 +711,11 @@ def snap_label_to_exact_box(
 
         # NEVER run substring or fuzzy matching on 1-2 character targets ('A' must NOT hit 'Draw'!)
         if len(clean) <= 2:
-            if hint_bbox is not None and len(hint_bbox) == 4:
-                return _pad_box(hint_bbox, pad_x, pad_y), "GEMMA_FALLBACK"
             return None, "NONE"
 
-        partial = [
-            b
-            for b in filtered_boxes
-            if clean in str(b["text"]).strip().lower()
-            and len(str(b["text"])) <= max(28, len(clean) * 2)
-        ]
-        if partial:
-            chosen = (
-                min(partial, key=lambda b: _center_dist(b, hint_bbox))
-                if hint_bbox is not None
-                else partial[0]
-            )
-            raw = [chosen["nx1"], chosen["ny1"], chosen["nx2"], chosen["ny2"]]
-            return _pad_box(raw, pad_x, pad_y), "WINOCR_SUBSTRING"
+        # No substring or fuzzy fallback: only the selected element may be refined.
+        return None, "NONE"
 
-        # Fuzzy fallback for minor OCR character confusions (e.g. '.envexarnple' vs '.env.example')
-        from difflib import SequenceMatcher
-
-        fuzzy_hits: list[tuple[float, dict[str, Any]]] = []
-        norm_clean = clean.strip(".,:;'\"`")
-        for b in filtered_boxes:
-            cand = str(b["text"]).strip().lower().strip(".,:;'\"`")
-            if not cand or len(cand) > max(32, len(norm_clean) + 8):
-                continue
-            ratio = SequenceMatcher(None, norm_clean, cand).ratio()
-            if ratio >= 0.72:
-                fuzzy_hits.append((ratio, b))
-        if fuzzy_hits:
-            max_r = max(r for r, _ in fuzzy_hits)
-            near_best = [b for r, b in fuzzy_hits if r >= max_r - 0.08]
-            chosen = (
-                min(near_best, key=lambda b: _center_dist(b, hint_bbox))
-                if hint_bbox is not None
-                else near_best[0]
-            )
-            raw = [chosen["nx1"], chosen["ny1"], chosen["nx2"], chosen["ny2"]]
-            return _pad_box(raw, pad_x, pad_y), "WINOCR_FUZZY"
-
-    if hint_bbox is not None and len(hint_bbox) == 4:
-        return _pad_box(hint_bbox, pad_x, pad_y), "GEMMA_FALLBACK"
     return None, "NONE"
 
 

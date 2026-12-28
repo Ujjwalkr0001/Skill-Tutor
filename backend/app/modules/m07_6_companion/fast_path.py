@@ -9,9 +9,6 @@ from backend.app.modules.m07_5_demo.schemas import (
     VerificationResult,
 )
 
-_FAST_PATH_TABS = {"Home", "Insert", "Transitions", "Slide Show"}
-
-
 def try_fast_path_feedback(
     step: DemoStep,
     observed: ObservedState,

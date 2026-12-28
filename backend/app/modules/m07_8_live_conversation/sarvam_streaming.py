@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
+import os
 import time
+from contextlib import asynccontextmanager
 from typing import Any
 
 from backend.app.core.config import AppSettings
@@ -28,7 +31,7 @@ def build_sarvam_tts_ws_config(
             BCP-47 target language code (`hi-IN`, `en-IN`, etc.).
         speaker (str):
             Verified Sarvam `bulbul:v4-flash` persona speaker identifier
-            (note: v3 flat names like `priya` are rejected by `bulbul:v4-flash`).
+            configured Bulbul v4 persona identifier.
         pace (float):
             Speaking speed multiplier (0.5–2.0).
         output_audio_codec (str):
@@ -57,11 +60,74 @@ def build_sarvam_tts_ws_config(
     }
 
 
+@asynccontextmanager
+async def bulbul_connection(settings: AppSettings):
+    """
+    Input:
+        Project Sarvam settings.
+    Processing:
+        Open one cancellable socket for sequential phrase synthesis within a turn.
+    Output:
+        A connected socket, closed on completion or cancellation.
+    Edge Cases Considered:
+        Missing credentials or connection failures propagate to the existing fallback.
+    """
+    import websockets
+
+    if settings.sarvam_api_key is None:
+        raise RuntimeError("SARVAM_API_KEY is not configured.")
+    async with websockets.connect(
+        f"wss://api.sarvam.ai/text-to-speech/ws?model={settings.sarvam_tts_model}&send_completion_event=true",
+        additional_headers={"Api-Subscription-Key": settings.sarvam_api_key.get_secret_value()},
+        open_timeout=5.0,
+        close_timeout=2.0,
+        ping_interval=20.0,
+        ping_timeout=10.0,
+    ) as ws:
+        yield ws
+
+
+async def synthesize_connected_phrase(ws: Any, text: str, config: dict | None = None):
+    """
+    Input:
+        An exclusively owned socket, one validated phrase and optional initial voice config.
+    Processing:
+        Flush the phrase and consume audio through its provider completion event.
+    Output:
+        Playable MP3, synthesis first-byte milliseconds, total milliseconds and MIME.
+    Edge Cases Considered:
+        Fail a truncated flush so partial output cannot bleed into the following phrase.
+    """
+    t0 = time.perf_counter()
+    if config:
+        await ws.send(json.dumps(config))
+    await ws.send(json.dumps({"type": "text", "data": {"text": text}}))
+    await ws.send(json.dumps({"type": "flush"}))
+    audio = bytearray()
+    first = 0.0
+    async for message in ws:
+        frame = json.loads(message)
+        if frame.get("type") == "audio" and frame.get("data", {}).get("audio"):
+            if not audio:
+                first = (time.perf_counter() - t0) * 1000
+            audio.extend(base64.b64decode(frame["data"]["audio"]))
+        elif frame.get("type") == "error":
+            raise RuntimeError("Bulbul phrase synthesis failed")
+        elif frame.get("type") == "event" and audio:
+            return (
+                base64.b64encode(audio).decode("ascii"),
+                first,
+                (time.perf_counter() - t0) * 1000,
+                "audio/mpeg",
+            )
+    raise RuntimeError("Bulbul socket closed before phrase completion")
+
+
 async def synthesize_bulbul_v4_ws(
     settings: AppSettings,
     text: str,
-    language_code: str = "hi-IN",
-    speaker: str = SARVAM_TTS_V4_DEFAULT_SPEAKER,
+    language_code: str | None = None,
+    speaker: str | None = None,
     pace: float = 1.08,
     timeout_seconds: float = 12.0,
 ) -> tuple[str, float, float, str]:
@@ -94,57 +160,15 @@ async def synthesize_bulbul_v4_ws(
     Edge Cases Considered:
         - Raises `RuntimeError` cleanly if API key is missing, socket errors, or audio empty.
     """
-    import asyncio
-
-    import websockets
-
-    if settings.sarvam_api_key is None or not settings.sarvam_api_key.get_secret_value().strip():
-        raise RuntimeError("SARVAM_API_KEY is not configured.")
-    key = settings.sarvam_api_key.get_secret_value().strip()
-    url = f"{SARVAM_TTS_WS_URL}&send_completion_event=true"
-
     t0 = time.perf_counter()
-    ttfa_ms = 0.0
-    raw_audio = bytearray()
-
-    async with asyncio.timeout(timeout_seconds):
-        async with websockets.connect(
-            url,
-            additional_headers={"Api-Subscription-Key": key},
-            open_timeout=5.0,
-            close_timeout=2.0,
-        ) as ws:
-            await ws.send(
-                json.dumps(
-                    build_sarvam_tts_ws_config(
-                        language_code=language_code,
-                        speaker=speaker,
-                        pace=pace,
-                        output_audio_codec="mp3",
-                    )
-                )
-            )
-            await ws.send(json.dumps({"type": "text", "data": {"text": text}}))
-            await ws.send(json.dumps({"type": "flush"}))
-
-            async for msg in ws:
-                data = json.loads(msg)
-                mtype = data.get("type")
-                if mtype == "audio":
-                    chunk_b64 = data.get("data", {}).get("audio", "")
-                    if chunk_b64:
-                        if ttfa_ms == 0.0:
-                            ttfa_ms = round((time.perf_counter() - t0) * 1000, 1)
-                        raw_audio.extend(base64.b64decode(chunk_b64))
-                elif mtype == "event":
-                    break
-                elif mtype == "error":
-                    raise RuntimeError(f"Bulbul v4 WS error: {data}")
-
-    if not raw_audio:
-        raise RuntimeError("Bulbul v4 WS returned empty audio.")
-    total_ms = round((time.perf_counter() - t0) * 1000, 1)
-    return base64.b64encode(bytes(raw_audio)).decode("ascii"), ttfa_ms, total_ms, "audio/mpeg"
+    language_code = language_code or settings.default_teaching_language
+    speaker = speaker or settings.sarvam_tts_speaker
+    async with asyncio.timeout(timeout_seconds), bulbul_connection(settings) as ws:
+        connected_ms = (time.perf_counter() - t0) * 1000
+        audio, first, _, mime = await synthesize_connected_phrase(
+            ws, text, build_sarvam_tts_ws_config(language_code, speaker, pace)
+        )
+    return audio, first + connected_ms, (time.perf_counter() - t0) * 1000, mime
 
 
 def describe_streaming_capabilities(settings: AppSettings) -> dict[str, object]:
@@ -164,9 +188,8 @@ def describe_streaming_capabilities(settings: AppSettings) -> dict[str, object]:
     Edge Cases Considered:
         - Distinguishes REST fallback from active WebSocket streaming transparently.
     """
-    configured = (
-        settings.sarvam_api_key is not None
-        and bool(settings.sarvam_api_key.get_secret_value().strip())
+    configured = settings.sarvam_api_key is not None and bool(
+        settings.sarvam_api_key.get_secret_value().strip()
     )
     return {
         "sarvam_configured": configured,
@@ -175,10 +198,11 @@ def describe_streaming_capabilities(settings: AppSettings) -> dict[str, object]:
         "stt_ws_url": SARVAM_STT_WS_URL,
         "stt_stream_model": SARVAM_STT_STREAM_MODEL,
         "active_runtime_mode": (
+            "persistent_tts_ws" if configured and os.getenv("PERSISTENT_TTS", "true").lower() != "false" else
             "rest_low_latency_with_ws_control" if configured else "unconfigured"
         ),
         "notes": [
             "Sarvam Bulbul WS (bulbul:v4-flash) and Saaras WS (saaras:v4) endpoints verified.",
-            "Live call UI currently uses continuous Web Audio VAD + REST synthesis fallback.",
+            "Persistent TTS and realtime STT are independently feature-flagged with REST fallbacks.",
         ],
     }

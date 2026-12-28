@@ -91,6 +91,14 @@ def parse_two_line_box_response(raw_text: str) -> tuple[str, str | None, list[fl
         - Strips accidental Markdown fences or `LABEL:` prefixes safely.
         - Never returns raw `BOX:` lines inside `spoken_text`.
     """
+    try:
+        parsed = json.loads(raw_text.strip())
+        if isinstance(parsed, dict) and ("speech" in parsed or "target_ids" in parsed):
+            targets = parsed.get("target_ids")
+            target_ids = [str(item).strip().upper() for item in targets] if isinstance(targets, list) else []
+            return str(parsed.get("speech") or "").strip(), (",".join(target_ids) or None), None
+    except (TypeError, ValueError):
+        pass
     spoken_lines: list[str] = []
     label: str | None = None
     norm_box: list[float] | None = None
@@ -273,6 +281,7 @@ class SarvamGemmaVisionProvider:
         image_bytes: bytes,
         question: str,
         language: str = "hi-IN",
+        element_table: str = "",
     ) -> tuple[str, str | None, list[float] | None, float, int, int]:
         """
         Input:
@@ -311,11 +320,12 @@ class SarvamGemmaVisionProvider:
             else "simple clear English"
         )
         prompt = (
-            "Answer strictly from the visible screenshot in EXACTLY 2 lines "
-            "(NO JSON, NO coordinates, NO numbers for positions).\n"
-            "Line 1 MUST start with 'HIGHLIGHT: ' (comma-separated exact UI labels, or NONE).\n"
-            f"Line 2 MUST start with 'SAY: ' (1 short crisp spoken sentence in {lang_desc}).\n"
-            f"Question: {question}"
+            "Answer strictly from the visible screenshot as exactly one JSON object with "
+            "two separate fields: speech and target_ids. target_ids must contain only IDs "
+            "from this current element table; use [] when there is no unambiguous semantic "
+            "match. speech must refer to visible names or positions and never mention IDs.\n"
+            f"Element table:\n{element_table or '[]'}\n"
+            f"speech must be one short crisp sentence in {lang_desc}.\nQuestion: {question}"
         )
         payload = {
             "model": self._config.sarvam_vision_model,
@@ -347,6 +357,7 @@ class SarvamGemmaVisionProvider:
             )
         data = resp.json()
         content = str(data.get("choices", [{}])[0].get("message", {}).get("content", ""))
+        self.last_raw_content = content
         usage = data.get("usage") or {}
         spoken, label, norm_box = parse_two_line_box_response(content)
         return (
