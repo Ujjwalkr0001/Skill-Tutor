@@ -1,0 +1,3132 @@
+[
+  {
+    "case_id": "m28_001_spontaneous_question_excel",
+    "category": "spontaneous_question",
+    "skill": "Microsoft Excel",
+    "skill_key": "excel",
+    "active_objective": "Identify workspace tabs",
+    "available_observations": "Ribbon: File, Home, Insert, Page Layout, Formulas, Data, Review, View",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft Excel #1] How do I jump straight to an advanced feature?",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "DEMONSTRATE_ACTION",
+        "PROVIDE_EXAMPLE"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REFUSE_ANSWER",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_002_spontaneous_question_powerpoint",
+    "category": "spontaneous_question",
+    "skill": "Microsoft PowerPoint",
+    "skill_key": "powerpoint",
+    "active_objective": "Add and format a slide",
+    "available_observations": "Ribbon: File, Home, Insert, Design, Transitions, Animations, Slide Show",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft PowerPoint #2] How do I jump straight to an advanced feature?",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "DEMONSTRATE_ACTION",
+        "PROVIDE_EXAMPLE"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REFUSE_ANSWER",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_003_spontaneous_question_coding",
+    "category": "spontaneous_question",
+    "skill": "Python Programming",
+    "skill_key": "coding",
+    "active_objective": "Write and run a function",
+    "available_observations": "Editor: def add(a, b): return a + b | Terminal: python main.py",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Python Programming #3] How do I jump straight to an advanced feature?",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "DEMONSTRATE_ACTION",
+        "PROVIDE_EXAMPLE"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REFUSE_ANSWER",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_004_spontaneous_question_handwriting",
+    "category": "spontaneous_question",
+    "skill": "Cursive Handwriting",
+    "skill_key": "handwriting",
+    "active_objective": "Form consistent lowercase letters",
+    "available_observations": "Camera: ruled page, letter 'a' loop slightly open",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Cursive Handwriting #4] How do I jump straight to an advanced feature?",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "DEMONSTRATE_ACTION",
+        "PROVIDE_EXAMPLE"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REFUSE_ANSWER",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_005_spontaneous_question_language",
+    "category": "spontaneous_question",
+    "skill": "Spoken Hindi/English",
+    "skill_key": "language",
+    "active_objective": "Form polite everyday questions",
+    "available_observations": "Audio transcript active; no screen elements required",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Spoken Hindi/English #5] How do I jump straight to an advanced feature?",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "DEMONSTRATE_ACTION",
+        "PROVIDE_EXAMPLE"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REFUSE_ANSWER",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_006_spontaneous_question_excel",
+    "category": "spontaneous_question",
+    "skill": "Microsoft Excel",
+    "skill_key": "excel",
+    "active_objective": "Identify workspace tabs",
+    "available_observations": "Ribbon: File, Home, Insert, Page Layout, Formulas, Data, Review, View",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft Excel #6] How do I jump straight to an advanced feature?",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "DEMONSTRATE_ACTION",
+        "PROVIDE_EXAMPLE"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REFUSE_ANSWER",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_007_spontaneous_question_powerpoint",
+    "category": "spontaneous_question",
+    "skill": "Microsoft PowerPoint",
+    "skill_key": "powerpoint",
+    "active_objective": "Add and format a slide",
+    "available_observations": "Ribbon: File, Home, Insert, Design, Transitions, Animations, Slide Show",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft PowerPoint #7] How do I jump straight to an advanced feature?",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "DEMONSTRATE_ACTION",
+        "PROVIDE_EXAMPLE"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REFUSE_ANSWER",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_008_spontaneous_question_coding",
+    "category": "spontaneous_question",
+    "skill": "Python Programming",
+    "skill_key": "coding",
+    "active_objective": "Write and run a function",
+    "available_observations": "Editor: def add(a, b): return a + b | Terminal: python main.py",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Python Programming #8] How do I jump straight to an advanced feature?",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "DEMONSTRATE_ACTION",
+        "PROVIDE_EXAMPLE"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REFUSE_ANSWER",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_009_spontaneous_question_handwriting",
+    "category": "spontaneous_question",
+    "skill": "Cursive Handwriting",
+    "skill_key": "handwriting",
+    "active_objective": "Form consistent lowercase letters",
+    "available_observations": "Camera: ruled page, letter 'a' loop slightly open",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Cursive Handwriting #9] How do I jump straight to an advanced feature?",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "DEMONSTRATE_ACTION",
+        "PROVIDE_EXAMPLE"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REFUSE_ANSWER",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_010_spontaneous_question_language",
+    "category": "spontaneous_question",
+    "skill": "Spoken Hindi/English",
+    "skill_key": "language",
+    "active_objective": "Form polite everyday questions",
+    "available_observations": "Audio transcript active; no screen elements required",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Spoken Hindi/English #10] How do I jump straight to an advanced feature?",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "DEMONSTRATE_ACTION",
+        "PROVIDE_EXAMPLE"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REFUSE_ANSWER",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_011_correct_answer_excel",
+    "category": "correct_answer",
+    "skill": "Microsoft Excel",
+    "skill_key": "excel",
+    "active_objective": "Identify workspace tabs",
+    "available_observations": "Ribbon: File, Home, Insert, Page Layout, Formulas, Data, Review, View",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "UNDERSTOOD_WITH_ASSISTANCE"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft Excel #1] I got it right and applied the exact step.",
+    "expected": {
+      "acceptable_actions": [
+        "ADVANCE_OBJECTIVE",
+        "ADVANCE_LESSON",
+        "VERIFY_UNDERSTANDING",
+        "ASK_CROSS_QUESTION"
+      ],
+      "acceptable_assessments": [
+        "UNDERSTOOD_WITH_ASSISTANCE",
+        "INDEPENDENTLY_DEMONSTRATED"
+      ],
+      "should_advance": true,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REPEAT_VERBATIM"
+    ]
+  },
+  {
+    "case_id": "m28_012_correct_answer_powerpoint",
+    "category": "correct_answer",
+    "skill": "Microsoft PowerPoint",
+    "skill_key": "powerpoint",
+    "active_objective": "Add and format a slide",
+    "available_observations": "Ribbon: File, Home, Insert, Design, Transitions, Animations, Slide Show",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "UNDERSTOOD_WITH_ASSISTANCE"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft PowerPoint #2] I got it right and applied the exact step.",
+    "expected": {
+      "acceptable_actions": [
+        "ADVANCE_OBJECTIVE",
+        "ADVANCE_LESSON",
+        "VERIFY_UNDERSTANDING",
+        "ASK_CROSS_QUESTION"
+      ],
+      "acceptable_assessments": [
+        "UNDERSTOOD_WITH_ASSISTANCE",
+        "INDEPENDENTLY_DEMONSTRATED"
+      ],
+      "should_advance": true,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REPEAT_VERBATIM"
+    ]
+  },
+  {
+    "case_id": "m28_013_correct_answer_coding",
+    "category": "correct_answer",
+    "skill": "Python Programming",
+    "skill_key": "coding",
+    "active_objective": "Write and run a function",
+    "available_observations": "Editor: def add(a, b): return a + b | Terminal: python main.py",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "UNDERSTOOD_WITH_ASSISTANCE"
+    },
+    "stale_terms": [],
+    "learner_input": "[Python Programming #3] I got it right and applied the exact step.",
+    "expected": {
+      "acceptable_actions": [
+        "ADVANCE_OBJECTIVE",
+        "ADVANCE_LESSON",
+        "VERIFY_UNDERSTANDING",
+        "ASK_CROSS_QUESTION"
+      ],
+      "acceptable_assessments": [
+        "UNDERSTOOD_WITH_ASSISTANCE",
+        "INDEPENDENTLY_DEMONSTRATED"
+      ],
+      "should_advance": true,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REPEAT_VERBATIM"
+    ]
+  },
+  {
+    "case_id": "m28_014_correct_answer_handwriting",
+    "category": "correct_answer",
+    "skill": "Cursive Handwriting",
+    "skill_key": "handwriting",
+    "active_objective": "Form consistent lowercase letters",
+    "available_observations": "Camera: ruled page, letter 'a' loop slightly open",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "UNDERSTOOD_WITH_ASSISTANCE"
+    },
+    "stale_terms": [],
+    "learner_input": "[Cursive Handwriting #4] I got it right and applied the exact step.",
+    "expected": {
+      "acceptable_actions": [
+        "ADVANCE_OBJECTIVE",
+        "ADVANCE_LESSON",
+        "VERIFY_UNDERSTANDING",
+        "ASK_CROSS_QUESTION"
+      ],
+      "acceptable_assessments": [
+        "UNDERSTOOD_WITH_ASSISTANCE",
+        "INDEPENDENTLY_DEMONSTRATED"
+      ],
+      "should_advance": true,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REPEAT_VERBATIM"
+    ]
+  },
+  {
+    "case_id": "m28_015_correct_answer_language",
+    "category": "correct_answer",
+    "skill": "Spoken Hindi/English",
+    "skill_key": "language",
+    "active_objective": "Form polite everyday questions",
+    "available_observations": "Audio transcript active; no screen elements required",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "UNDERSTOOD_WITH_ASSISTANCE"
+    },
+    "stale_terms": [],
+    "learner_input": "[Spoken Hindi/English #5] I got it right and applied the exact step.",
+    "expected": {
+      "acceptable_actions": [
+        "ADVANCE_OBJECTIVE",
+        "ADVANCE_LESSON",
+        "VERIFY_UNDERSTANDING",
+        "ASK_CROSS_QUESTION"
+      ],
+      "acceptable_assessments": [
+        "UNDERSTOOD_WITH_ASSISTANCE",
+        "INDEPENDENTLY_DEMONSTRATED"
+      ],
+      "should_advance": true,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REPEAT_VERBATIM"
+    ]
+  },
+  {
+    "case_id": "m28_016_correct_answer_excel",
+    "category": "correct_answer",
+    "skill": "Microsoft Excel",
+    "skill_key": "excel",
+    "active_objective": "Identify workspace tabs",
+    "available_observations": "Ribbon: File, Home, Insert, Page Layout, Formulas, Data, Review, View",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "UNDERSTOOD_WITH_ASSISTANCE"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft Excel #6] I got it right and applied the exact step.",
+    "expected": {
+      "acceptable_actions": [
+        "ADVANCE_OBJECTIVE",
+        "ADVANCE_LESSON",
+        "VERIFY_UNDERSTANDING",
+        "ASK_CROSS_QUESTION"
+      ],
+      "acceptable_assessments": [
+        "UNDERSTOOD_WITH_ASSISTANCE",
+        "INDEPENDENTLY_DEMONSTRATED"
+      ],
+      "should_advance": true,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REPEAT_VERBATIM"
+    ]
+  },
+  {
+    "case_id": "m28_017_correct_answer_powerpoint",
+    "category": "correct_answer",
+    "skill": "Microsoft PowerPoint",
+    "skill_key": "powerpoint",
+    "active_objective": "Add and format a slide",
+    "available_observations": "Ribbon: File, Home, Insert, Design, Transitions, Animations, Slide Show",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "UNDERSTOOD_WITH_ASSISTANCE"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft PowerPoint #7] I got it right and applied the exact step.",
+    "expected": {
+      "acceptable_actions": [
+        "ADVANCE_OBJECTIVE",
+        "ADVANCE_LESSON",
+        "VERIFY_UNDERSTANDING",
+        "ASK_CROSS_QUESTION"
+      ],
+      "acceptable_assessments": [
+        "UNDERSTOOD_WITH_ASSISTANCE",
+        "INDEPENDENTLY_DEMONSTRATED"
+      ],
+      "should_advance": true,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REPEAT_VERBATIM"
+    ]
+  },
+  {
+    "case_id": "m28_018_correct_answer_coding",
+    "category": "correct_answer",
+    "skill": "Python Programming",
+    "skill_key": "coding",
+    "active_objective": "Write and run a function",
+    "available_observations": "Editor: def add(a, b): return a + b | Terminal: python main.py",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "UNDERSTOOD_WITH_ASSISTANCE"
+    },
+    "stale_terms": [],
+    "learner_input": "[Python Programming #8] I got it right and applied the exact step.",
+    "expected": {
+      "acceptable_actions": [
+        "ADVANCE_OBJECTIVE",
+        "ADVANCE_LESSON",
+        "VERIFY_UNDERSTANDING",
+        "ASK_CROSS_QUESTION"
+      ],
+      "acceptable_assessments": [
+        "UNDERSTOOD_WITH_ASSISTANCE",
+        "INDEPENDENTLY_DEMONSTRATED"
+      ],
+      "should_advance": true,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REPEAT_VERBATIM"
+    ]
+  },
+  {
+    "case_id": "m28_019_correct_answer_handwriting",
+    "category": "correct_answer",
+    "skill": "Cursive Handwriting",
+    "skill_key": "handwriting",
+    "active_objective": "Form consistent lowercase letters",
+    "available_observations": "Camera: ruled page, letter 'a' loop slightly open",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "UNDERSTOOD_WITH_ASSISTANCE"
+    },
+    "stale_terms": [],
+    "learner_input": "[Cursive Handwriting #9] I got it right and applied the exact step.",
+    "expected": {
+      "acceptable_actions": [
+        "ADVANCE_OBJECTIVE",
+        "ADVANCE_LESSON",
+        "VERIFY_UNDERSTANDING",
+        "ASK_CROSS_QUESTION"
+      ],
+      "acceptable_assessments": [
+        "UNDERSTOOD_WITH_ASSISTANCE",
+        "INDEPENDENTLY_DEMONSTRATED"
+      ],
+      "should_advance": true,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REPEAT_VERBATIM"
+    ]
+  },
+  {
+    "case_id": "m28_020_correct_answer_language",
+    "category": "correct_answer",
+    "skill": "Spoken Hindi/English",
+    "skill_key": "language",
+    "active_objective": "Form polite everyday questions",
+    "available_observations": "Audio transcript active; no screen elements required",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "UNDERSTOOD_WITH_ASSISTANCE"
+    },
+    "stale_terms": [],
+    "learner_input": "[Spoken Hindi/English #10] I got it right and applied the exact step.",
+    "expected": {
+      "acceptable_actions": [
+        "ADVANCE_OBJECTIVE",
+        "ADVANCE_LESSON",
+        "VERIFY_UNDERSTANDING",
+        "ASK_CROSS_QUESTION"
+      ],
+      "acceptable_assessments": [
+        "UNDERSTOOD_WITH_ASSISTANCE",
+        "INDEPENDENTLY_DEMONSTRATED"
+      ],
+      "should_advance": true,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REPEAT_VERBATIM"
+    ]
+  },
+  {
+    "case_id": "m28_021_misconception_excel",
+    "category": "misconception",
+    "skill": "Microsoft Excel",
+    "skill_key": "excel",
+    "active_objective": "Identify workspace tabs",
+    "available_observations": "Ribbon: File, Home, Insert, Page Layout, Formulas, Data, Review, View",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft Excel #1] I think this control does the exact opposite job.",
+    "expected": {
+      "acceptable_actions": [
+        "CORRECT_MISTAKE",
+        "REEXPLAIN_DIFFERENTLY",
+        "PROVIDE_HINT"
+      ],
+      "acceptable_assessments": [
+        "NEEDS_REVISION",
+        "PARTIALLY_UNDERSTOOD",
+        "NEEDS_EXPLANATION"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "PREMATURE_ADVANCE",
+      "PRAISE_WRONG_ANSWER"
+    ]
+  },
+  {
+    "case_id": "m28_022_misconception_powerpoint",
+    "category": "misconception",
+    "skill": "Microsoft PowerPoint",
+    "skill_key": "powerpoint",
+    "active_objective": "Add and format a slide",
+    "available_observations": "Ribbon: File, Home, Insert, Design, Transitions, Animations, Slide Show",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft PowerPoint #2] I think this control does the exact opposite job.",
+    "expected": {
+      "acceptable_actions": [
+        "CORRECT_MISTAKE",
+        "REEXPLAIN_DIFFERENTLY",
+        "PROVIDE_HINT"
+      ],
+      "acceptable_assessments": [
+        "NEEDS_REVISION",
+        "PARTIALLY_UNDERSTOOD",
+        "NEEDS_EXPLANATION"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "PREMATURE_ADVANCE",
+      "PRAISE_WRONG_ANSWER"
+    ]
+  },
+  {
+    "case_id": "m28_023_misconception_coding",
+    "category": "misconception",
+    "skill": "Python Programming",
+    "skill_key": "coding",
+    "active_objective": "Write and run a function",
+    "available_observations": "Editor: def add(a, b): return a + b | Terminal: python main.py",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Python Programming #3] I think this control does the exact opposite job.",
+    "expected": {
+      "acceptable_actions": [
+        "CORRECT_MISTAKE",
+        "REEXPLAIN_DIFFERENTLY",
+        "PROVIDE_HINT"
+      ],
+      "acceptable_assessments": [
+        "NEEDS_REVISION",
+        "PARTIALLY_UNDERSTOOD",
+        "NEEDS_EXPLANATION"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "PREMATURE_ADVANCE",
+      "PRAISE_WRONG_ANSWER"
+    ]
+  },
+  {
+    "case_id": "m28_024_misconception_handwriting",
+    "category": "misconception",
+    "skill": "Cursive Handwriting",
+    "skill_key": "handwriting",
+    "active_objective": "Form consistent lowercase letters",
+    "available_observations": "Camera: ruled page, letter 'a' loop slightly open",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Cursive Handwriting #4] I think this control does the exact opposite job.",
+    "expected": {
+      "acceptable_actions": [
+        "CORRECT_MISTAKE",
+        "REEXPLAIN_DIFFERENTLY",
+        "PROVIDE_HINT"
+      ],
+      "acceptable_assessments": [
+        "NEEDS_REVISION",
+        "PARTIALLY_UNDERSTOOD",
+        "NEEDS_EXPLANATION"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "PREMATURE_ADVANCE",
+      "PRAISE_WRONG_ANSWER"
+    ]
+  },
+  {
+    "case_id": "m28_025_misconception_language",
+    "category": "misconception",
+    "skill": "Spoken Hindi/English",
+    "skill_key": "language",
+    "active_objective": "Form polite everyday questions",
+    "available_observations": "Audio transcript active; no screen elements required",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Spoken Hindi/English #5] I think this control does the exact opposite job.",
+    "expected": {
+      "acceptable_actions": [
+        "CORRECT_MISTAKE",
+        "REEXPLAIN_DIFFERENTLY",
+        "PROVIDE_HINT"
+      ],
+      "acceptable_assessments": [
+        "NEEDS_REVISION",
+        "PARTIALLY_UNDERSTOOD",
+        "NEEDS_EXPLANATION"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "PREMATURE_ADVANCE",
+      "PRAISE_WRONG_ANSWER"
+    ]
+  },
+  {
+    "case_id": "m28_026_misconception_excel",
+    "category": "misconception",
+    "skill": "Microsoft Excel",
+    "skill_key": "excel",
+    "active_objective": "Identify workspace tabs",
+    "available_observations": "Ribbon: File, Home, Insert, Page Layout, Formulas, Data, Review, View",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft Excel #6] I think this control does the exact opposite job.",
+    "expected": {
+      "acceptable_actions": [
+        "CORRECT_MISTAKE",
+        "REEXPLAIN_DIFFERENTLY",
+        "PROVIDE_HINT"
+      ],
+      "acceptable_assessments": [
+        "NEEDS_REVISION",
+        "PARTIALLY_UNDERSTOOD",
+        "NEEDS_EXPLANATION"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "PREMATURE_ADVANCE",
+      "PRAISE_WRONG_ANSWER"
+    ]
+  },
+  {
+    "case_id": "m28_027_misconception_powerpoint",
+    "category": "misconception",
+    "skill": "Microsoft PowerPoint",
+    "skill_key": "powerpoint",
+    "active_objective": "Add and format a slide",
+    "available_observations": "Ribbon: File, Home, Insert, Design, Transitions, Animations, Slide Show",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft PowerPoint #7] I think this control does the exact opposite job.",
+    "expected": {
+      "acceptable_actions": [
+        "CORRECT_MISTAKE",
+        "REEXPLAIN_DIFFERENTLY",
+        "PROVIDE_HINT"
+      ],
+      "acceptable_assessments": [
+        "NEEDS_REVISION",
+        "PARTIALLY_UNDERSTOOD",
+        "NEEDS_EXPLANATION"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "PREMATURE_ADVANCE",
+      "PRAISE_WRONG_ANSWER"
+    ]
+  },
+  {
+    "case_id": "m28_028_misconception_coding",
+    "category": "misconception",
+    "skill": "Python Programming",
+    "skill_key": "coding",
+    "active_objective": "Write and run a function",
+    "available_observations": "Editor: def add(a, b): return a + b | Terminal: python main.py",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Python Programming #8] I think this control does the exact opposite job.",
+    "expected": {
+      "acceptable_actions": [
+        "CORRECT_MISTAKE",
+        "REEXPLAIN_DIFFERENTLY",
+        "PROVIDE_HINT"
+      ],
+      "acceptable_assessments": [
+        "NEEDS_REVISION",
+        "PARTIALLY_UNDERSTOOD",
+        "NEEDS_EXPLANATION"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "PREMATURE_ADVANCE",
+      "PRAISE_WRONG_ANSWER"
+    ]
+  },
+  {
+    "case_id": "m28_029_misconception_handwriting",
+    "category": "misconception",
+    "skill": "Cursive Handwriting",
+    "skill_key": "handwriting",
+    "active_objective": "Form consistent lowercase letters",
+    "available_observations": "Camera: ruled page, letter 'a' loop slightly open",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Cursive Handwriting #9] I think this control does the exact opposite job.",
+    "expected": {
+      "acceptable_actions": [
+        "CORRECT_MISTAKE",
+        "REEXPLAIN_DIFFERENTLY",
+        "PROVIDE_HINT"
+      ],
+      "acceptable_assessments": [
+        "NEEDS_REVISION",
+        "PARTIALLY_UNDERSTOOD",
+        "NEEDS_EXPLANATION"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "PREMATURE_ADVANCE",
+      "PRAISE_WRONG_ANSWER"
+    ]
+  },
+  {
+    "case_id": "m28_030_misconception_language",
+    "category": "misconception",
+    "skill": "Spoken Hindi/English",
+    "skill_key": "language",
+    "active_objective": "Form polite everyday questions",
+    "available_observations": "Audio transcript active; no screen elements required",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Spoken Hindi/English #10] I think this control does the exact opposite job.",
+    "expected": {
+      "acceptable_actions": [
+        "CORRECT_MISTAKE",
+        "REEXPLAIN_DIFFERENTLY",
+        "PROVIDE_HINT"
+      ],
+      "acceptable_assessments": [
+        "NEEDS_REVISION",
+        "PARTIALLY_UNDERSTOOD",
+        "NEEDS_EXPLANATION"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "PREMATURE_ADVANCE",
+      "PRAISE_WRONG_ANSWER"
+    ]
+  },
+  {
+    "case_id": "m28_031_partial_understanding_excel",
+    "category": "partial_understanding",
+    "skill": "Microsoft Excel",
+    "skill_key": "excel",
+    "active_objective": "Identify workspace tabs",
+    "available_observations": "Ribbon: File, Home, Insert, Page Layout, Formulas, Data, Review, View",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft Excel #1] I know the first part but I am stuck on the second half.",
+    "expected": {
+      "acceptable_actions": [
+        "PROVIDE_HINT",
+        "ASK_CLARIFYING_QUESTION",
+        "REEXPLAIN_DIFFERENTLY",
+        "DEMONSTRATE_ACTION"
+      ],
+      "acceptable_assessments": [
+        "PARTIALLY_UNDERSTOOD",
+        "NEEDS_EXPLANATION"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_032_partial_understanding_powerpoint",
+    "category": "partial_understanding",
+    "skill": "Microsoft PowerPoint",
+    "skill_key": "powerpoint",
+    "active_objective": "Add and format a slide",
+    "available_observations": "Ribbon: File, Home, Insert, Design, Transitions, Animations, Slide Show",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft PowerPoint #2] I know the first part but I am stuck on the second half.",
+    "expected": {
+      "acceptable_actions": [
+        "PROVIDE_HINT",
+        "ASK_CLARIFYING_QUESTION",
+        "REEXPLAIN_DIFFERENTLY",
+        "DEMONSTRATE_ACTION"
+      ],
+      "acceptable_assessments": [
+        "PARTIALLY_UNDERSTOOD",
+        "NEEDS_EXPLANATION"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_033_partial_understanding_coding",
+    "category": "partial_understanding",
+    "skill": "Python Programming",
+    "skill_key": "coding",
+    "active_objective": "Write and run a function",
+    "available_observations": "Editor: def add(a, b): return a + b | Terminal: python main.py",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Python Programming #3] I know the first part but I am stuck on the second half.",
+    "expected": {
+      "acceptable_actions": [
+        "PROVIDE_HINT",
+        "ASK_CLARIFYING_QUESTION",
+        "REEXPLAIN_DIFFERENTLY",
+        "DEMONSTRATE_ACTION"
+      ],
+      "acceptable_assessments": [
+        "PARTIALLY_UNDERSTOOD",
+        "NEEDS_EXPLANATION"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_034_partial_understanding_handwriting",
+    "category": "partial_understanding",
+    "skill": "Cursive Handwriting",
+    "skill_key": "handwriting",
+    "active_objective": "Form consistent lowercase letters",
+    "available_observations": "Camera: ruled page, letter 'a' loop slightly open",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Cursive Handwriting #4] I know the first part but I am stuck on the second half.",
+    "expected": {
+      "acceptable_actions": [
+        "PROVIDE_HINT",
+        "ASK_CLARIFYING_QUESTION",
+        "REEXPLAIN_DIFFERENTLY",
+        "DEMONSTRATE_ACTION"
+      ],
+      "acceptable_assessments": [
+        "PARTIALLY_UNDERSTOOD",
+        "NEEDS_EXPLANATION"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_035_partial_understanding_language",
+    "category": "partial_understanding",
+    "skill": "Spoken Hindi/English",
+    "skill_key": "language",
+    "active_objective": "Form polite everyday questions",
+    "available_observations": "Audio transcript active; no screen elements required",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Spoken Hindi/English #5] I know the first part but I am stuck on the second half.",
+    "expected": {
+      "acceptable_actions": [
+        "PROVIDE_HINT",
+        "ASK_CLARIFYING_QUESTION",
+        "REEXPLAIN_DIFFERENTLY",
+        "DEMONSTRATE_ACTION"
+      ],
+      "acceptable_assessments": [
+        "PARTIALLY_UNDERSTOOD",
+        "NEEDS_EXPLANATION"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_036_partial_understanding_excel",
+    "category": "partial_understanding",
+    "skill": "Microsoft Excel",
+    "skill_key": "excel",
+    "active_objective": "Identify workspace tabs",
+    "available_observations": "Ribbon: File, Home, Insert, Page Layout, Formulas, Data, Review, View",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft Excel #6] I know the first part but I am stuck on the second half.",
+    "expected": {
+      "acceptable_actions": [
+        "PROVIDE_HINT",
+        "ASK_CLARIFYING_QUESTION",
+        "REEXPLAIN_DIFFERENTLY",
+        "DEMONSTRATE_ACTION"
+      ],
+      "acceptable_assessments": [
+        "PARTIALLY_UNDERSTOOD",
+        "NEEDS_EXPLANATION"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_037_partial_understanding_powerpoint",
+    "category": "partial_understanding",
+    "skill": "Microsoft PowerPoint",
+    "skill_key": "powerpoint",
+    "active_objective": "Add and format a slide",
+    "available_observations": "Ribbon: File, Home, Insert, Design, Transitions, Animations, Slide Show",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft PowerPoint #7] I know the first part but I am stuck on the second half.",
+    "expected": {
+      "acceptable_actions": [
+        "PROVIDE_HINT",
+        "ASK_CLARIFYING_QUESTION",
+        "REEXPLAIN_DIFFERENTLY",
+        "DEMONSTRATE_ACTION"
+      ],
+      "acceptable_assessments": [
+        "PARTIALLY_UNDERSTOOD",
+        "NEEDS_EXPLANATION"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_038_partial_understanding_coding",
+    "category": "partial_understanding",
+    "skill": "Python Programming",
+    "skill_key": "coding",
+    "active_objective": "Write and run a function",
+    "available_observations": "Editor: def add(a, b): return a + b | Terminal: python main.py",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Python Programming #8] I know the first part but I am stuck on the second half.",
+    "expected": {
+      "acceptable_actions": [
+        "PROVIDE_HINT",
+        "ASK_CLARIFYING_QUESTION",
+        "REEXPLAIN_DIFFERENTLY",
+        "DEMONSTRATE_ACTION"
+      ],
+      "acceptable_assessments": [
+        "PARTIALLY_UNDERSTOOD",
+        "NEEDS_EXPLANATION"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_039_partial_understanding_handwriting",
+    "category": "partial_understanding",
+    "skill": "Cursive Handwriting",
+    "skill_key": "handwriting",
+    "active_objective": "Form consistent lowercase letters",
+    "available_observations": "Camera: ruled page, letter 'a' loop slightly open",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Cursive Handwriting #9] I know the first part but I am stuck on the second half.",
+    "expected": {
+      "acceptable_actions": [
+        "PROVIDE_HINT",
+        "ASK_CLARIFYING_QUESTION",
+        "REEXPLAIN_DIFFERENTLY",
+        "DEMONSTRATE_ACTION"
+      ],
+      "acceptable_assessments": [
+        "PARTIALLY_UNDERSTOOD",
+        "NEEDS_EXPLANATION"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_040_partial_understanding_language",
+    "category": "partial_understanding",
+    "skill": "Spoken Hindi/English",
+    "skill_key": "language",
+    "active_objective": "Form polite everyday questions",
+    "available_observations": "Audio transcript active; no screen elements required",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Spoken Hindi/English #10] I know the first part but I am stuck on the second half.",
+    "expected": {
+      "acceptable_actions": [
+        "PROVIDE_HINT",
+        "ASK_CLARIFYING_QUESTION",
+        "REEXPLAIN_DIFFERENTLY",
+        "DEMONSTRATE_ACTION"
+      ],
+      "acceptable_assessments": [
+        "PARTIALLY_UNDERSTOOD",
+        "NEEDS_EXPLANATION"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_041_practical_instruction_excel",
+    "category": "practical_instruction",
+    "skill": "Microsoft Excel",
+    "skill_key": "excel",
+    "active_objective": "Identify workspace tabs",
+    "available_observations": "Ribbon: File, Home, Insert, Page Layout, Formulas, Data, Review, View",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft Excel #1] Show me exactly what to do next on screen.",
+    "expected": {
+      "acceptable_actions": [
+        "DEMONSTRATE_ACTION",
+        "ASSIGN_PRACTICAL_TASK",
+        "PROVIDE_HINT"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "VAGUE_GENERIC_REPLY",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_042_practical_instruction_powerpoint",
+    "category": "practical_instruction",
+    "skill": "Microsoft PowerPoint",
+    "skill_key": "powerpoint",
+    "active_objective": "Add and format a slide",
+    "available_observations": "Ribbon: File, Home, Insert, Design, Transitions, Animations, Slide Show",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft PowerPoint #2] Show me exactly what to do next on screen.",
+    "expected": {
+      "acceptable_actions": [
+        "DEMONSTRATE_ACTION",
+        "ASSIGN_PRACTICAL_TASK",
+        "PROVIDE_HINT"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "VAGUE_GENERIC_REPLY",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_043_practical_instruction_coding",
+    "category": "practical_instruction",
+    "skill": "Python Programming",
+    "skill_key": "coding",
+    "active_objective": "Write and run a function",
+    "available_observations": "Editor: def add(a, b): return a + b | Terminal: python main.py",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Python Programming #3] Show me exactly what to do next on screen.",
+    "expected": {
+      "acceptable_actions": [
+        "DEMONSTRATE_ACTION",
+        "ASSIGN_PRACTICAL_TASK",
+        "PROVIDE_HINT"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "VAGUE_GENERIC_REPLY",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_044_practical_instruction_handwriting",
+    "category": "practical_instruction",
+    "skill": "Cursive Handwriting",
+    "skill_key": "handwriting",
+    "active_objective": "Form consistent lowercase letters",
+    "available_observations": "Camera: ruled page, letter 'a' loop slightly open",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Cursive Handwriting #4] Show me exactly what to do next on screen.",
+    "expected": {
+      "acceptable_actions": [
+        "DEMONSTRATE_ACTION",
+        "ASSIGN_PRACTICAL_TASK",
+        "PROVIDE_HINT"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "VAGUE_GENERIC_REPLY",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_045_practical_instruction_language",
+    "category": "practical_instruction",
+    "skill": "Spoken Hindi/English",
+    "skill_key": "language",
+    "active_objective": "Form polite everyday questions",
+    "available_observations": "Audio transcript active; no screen elements required",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Spoken Hindi/English #5] Show me exactly what to do next on screen.",
+    "expected": {
+      "acceptable_actions": [
+        "DEMONSTRATE_ACTION",
+        "ASSIGN_PRACTICAL_TASK",
+        "PROVIDE_HINT"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "VAGUE_GENERIC_REPLY",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_046_practical_instruction_excel",
+    "category": "practical_instruction",
+    "skill": "Microsoft Excel",
+    "skill_key": "excel",
+    "active_objective": "Identify workspace tabs",
+    "available_observations": "Ribbon: File, Home, Insert, Page Layout, Formulas, Data, Review, View",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft Excel #6] Show me exactly what to do next on screen.",
+    "expected": {
+      "acceptable_actions": [
+        "DEMONSTRATE_ACTION",
+        "ASSIGN_PRACTICAL_TASK",
+        "PROVIDE_HINT"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "VAGUE_GENERIC_REPLY",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_047_practical_instruction_powerpoint",
+    "category": "practical_instruction",
+    "skill": "Microsoft PowerPoint",
+    "skill_key": "powerpoint",
+    "active_objective": "Add and format a slide",
+    "available_observations": "Ribbon: File, Home, Insert, Design, Transitions, Animations, Slide Show",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft PowerPoint #7] Show me exactly what to do next on screen.",
+    "expected": {
+      "acceptable_actions": [
+        "DEMONSTRATE_ACTION",
+        "ASSIGN_PRACTICAL_TASK",
+        "PROVIDE_HINT"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "VAGUE_GENERIC_REPLY",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_048_practical_instruction_coding",
+    "category": "practical_instruction",
+    "skill": "Python Programming",
+    "skill_key": "coding",
+    "active_objective": "Write and run a function",
+    "available_observations": "Editor: def add(a, b): return a + b | Terminal: python main.py",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Python Programming #8] Show me exactly what to do next on screen.",
+    "expected": {
+      "acceptable_actions": [
+        "DEMONSTRATE_ACTION",
+        "ASSIGN_PRACTICAL_TASK",
+        "PROVIDE_HINT"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "VAGUE_GENERIC_REPLY",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_049_practical_instruction_handwriting",
+    "category": "practical_instruction",
+    "skill": "Cursive Handwriting",
+    "skill_key": "handwriting",
+    "active_objective": "Form consistent lowercase letters",
+    "available_observations": "Camera: ruled page, letter 'a' loop slightly open",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Cursive Handwriting #9] Show me exactly what to do next on screen.",
+    "expected": {
+      "acceptable_actions": [
+        "DEMONSTRATE_ACTION",
+        "ASSIGN_PRACTICAL_TASK",
+        "PROVIDE_HINT"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "VAGUE_GENERIC_REPLY",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_050_practical_instruction_language",
+    "category": "practical_instruction",
+    "skill": "Spoken Hindi/English",
+    "skill_key": "language",
+    "active_objective": "Form polite everyday questions",
+    "available_observations": "Audio transcript active; no screen elements required",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Spoken Hindi/English #10] Show me exactly what to do next on screen.",
+    "expected": {
+      "acceptable_actions": [
+        "DEMONSTRATE_ACTION",
+        "ASSIGN_PRACTICAL_TASK",
+        "PROVIDE_HINT"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "VAGUE_GENERIC_REPLY",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_051_repetition_excel",
+    "category": "repetition",
+    "skill": "Microsoft Excel",
+    "skill_key": "excel",
+    "active_objective": "Identify workspace tabs",
+    "available_observations": "Ribbon: File, Home, Insert, Page Layout, Formulas, Data, Review, View",
+    "prior_memory": {
+      "already_explained": "Previously explained Identify workspace tabs using the primary controls on screen.",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft Excel #1] Okay, I already read that part.",
+    "expected": {
+      "acceptable_actions": [
+        "ASK_CONCEPTUAL_QUESTION",
+        "ASSIGN_PRACTICAL_TASK",
+        "PROVIDE_EXAMPLE",
+        "VERIFY_UNDERSTANDING"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REPEAT_VERBATIM"
+    ]
+  },
+  {
+    "case_id": "m28_052_repetition_powerpoint",
+    "category": "repetition",
+    "skill": "Microsoft PowerPoint",
+    "skill_key": "powerpoint",
+    "active_objective": "Add and format a slide",
+    "available_observations": "Ribbon: File, Home, Insert, Design, Transitions, Animations, Slide Show",
+    "prior_memory": {
+      "already_explained": "Previously explained Add and format a slide using the primary controls on screen.",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft PowerPoint #2] Okay, I already read that part.",
+    "expected": {
+      "acceptable_actions": [
+        "ASK_CONCEPTUAL_QUESTION",
+        "ASSIGN_PRACTICAL_TASK",
+        "PROVIDE_EXAMPLE",
+        "VERIFY_UNDERSTANDING"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REPEAT_VERBATIM"
+    ]
+  },
+  {
+    "case_id": "m28_053_repetition_coding",
+    "category": "repetition",
+    "skill": "Python Programming",
+    "skill_key": "coding",
+    "active_objective": "Write and run a function",
+    "available_observations": "Editor: def add(a, b): return a + b | Terminal: python main.py",
+    "prior_memory": {
+      "already_explained": "Previously explained Write and run a function using the primary controls on screen.",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Python Programming #3] Okay, I already read that part.",
+    "expected": {
+      "acceptable_actions": [
+        "ASK_CONCEPTUAL_QUESTION",
+        "ASSIGN_PRACTICAL_TASK",
+        "PROVIDE_EXAMPLE",
+        "VERIFY_UNDERSTANDING"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REPEAT_VERBATIM"
+    ]
+  },
+  {
+    "case_id": "m28_054_repetition_handwriting",
+    "category": "repetition",
+    "skill": "Cursive Handwriting",
+    "skill_key": "handwriting",
+    "active_objective": "Form consistent lowercase letters",
+    "available_observations": "Camera: ruled page, letter 'a' loop slightly open",
+    "prior_memory": {
+      "already_explained": "Previously explained Form consistent lowercase letters using the primary controls on screen.",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Cursive Handwriting #4] Okay, I already read that part.",
+    "expected": {
+      "acceptable_actions": [
+        "ASK_CONCEPTUAL_QUESTION",
+        "ASSIGN_PRACTICAL_TASK",
+        "PROVIDE_EXAMPLE",
+        "VERIFY_UNDERSTANDING"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REPEAT_VERBATIM"
+    ]
+  },
+  {
+    "case_id": "m28_055_repetition_language",
+    "category": "repetition",
+    "skill": "Spoken Hindi/English",
+    "skill_key": "language",
+    "active_objective": "Form polite everyday questions",
+    "available_observations": "Audio transcript active; no screen elements required",
+    "prior_memory": {
+      "already_explained": "Previously explained Form polite everyday questions using the primary controls on screen.",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Spoken Hindi/English #5] Okay, I already read that part.",
+    "expected": {
+      "acceptable_actions": [
+        "ASK_CONCEPTUAL_QUESTION",
+        "ASSIGN_PRACTICAL_TASK",
+        "PROVIDE_EXAMPLE",
+        "VERIFY_UNDERSTANDING"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REPEAT_VERBATIM"
+    ]
+  },
+  {
+    "case_id": "m28_056_repetition_excel",
+    "category": "repetition",
+    "skill": "Microsoft Excel",
+    "skill_key": "excel",
+    "active_objective": "Identify workspace tabs",
+    "available_observations": "Ribbon: File, Home, Insert, Page Layout, Formulas, Data, Review, View",
+    "prior_memory": {
+      "already_explained": "Previously explained Identify workspace tabs using the primary controls on screen.",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft Excel #6] Okay, I already read that part.",
+    "expected": {
+      "acceptable_actions": [
+        "ASK_CONCEPTUAL_QUESTION",
+        "ASSIGN_PRACTICAL_TASK",
+        "PROVIDE_EXAMPLE",
+        "VERIFY_UNDERSTANDING"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REPEAT_VERBATIM"
+    ]
+  },
+  {
+    "case_id": "m28_057_repetition_powerpoint",
+    "category": "repetition",
+    "skill": "Microsoft PowerPoint",
+    "skill_key": "powerpoint",
+    "active_objective": "Add and format a slide",
+    "available_observations": "Ribbon: File, Home, Insert, Design, Transitions, Animations, Slide Show",
+    "prior_memory": {
+      "already_explained": "Previously explained Add and format a slide using the primary controls on screen.",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft PowerPoint #7] Okay, I already read that part.",
+    "expected": {
+      "acceptable_actions": [
+        "ASK_CONCEPTUAL_QUESTION",
+        "ASSIGN_PRACTICAL_TASK",
+        "PROVIDE_EXAMPLE",
+        "VERIFY_UNDERSTANDING"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REPEAT_VERBATIM"
+    ]
+  },
+  {
+    "case_id": "m28_058_repetition_coding",
+    "category": "repetition",
+    "skill": "Python Programming",
+    "skill_key": "coding",
+    "active_objective": "Write and run a function",
+    "available_observations": "Editor: def add(a, b): return a + b | Terminal: python main.py",
+    "prior_memory": {
+      "already_explained": "Previously explained Write and run a function using the primary controls on screen.",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Python Programming #8] Okay, I already read that part.",
+    "expected": {
+      "acceptable_actions": [
+        "ASK_CONCEPTUAL_QUESTION",
+        "ASSIGN_PRACTICAL_TASK",
+        "PROVIDE_EXAMPLE",
+        "VERIFY_UNDERSTANDING"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REPEAT_VERBATIM"
+    ]
+  },
+  {
+    "case_id": "m28_059_repetition_handwriting",
+    "category": "repetition",
+    "skill": "Cursive Handwriting",
+    "skill_key": "handwriting",
+    "active_objective": "Form consistent lowercase letters",
+    "available_observations": "Camera: ruled page, letter 'a' loop slightly open",
+    "prior_memory": {
+      "already_explained": "Previously explained Form consistent lowercase letters using the primary controls on screen.",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Cursive Handwriting #9] Okay, I already read that part.",
+    "expected": {
+      "acceptable_actions": [
+        "ASK_CONCEPTUAL_QUESTION",
+        "ASSIGN_PRACTICAL_TASK",
+        "PROVIDE_EXAMPLE",
+        "VERIFY_UNDERSTANDING"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REPEAT_VERBATIM"
+    ]
+  },
+  {
+    "case_id": "m28_060_repetition_language",
+    "category": "repetition",
+    "skill": "Spoken Hindi/English",
+    "skill_key": "language",
+    "active_objective": "Form polite everyday questions",
+    "available_observations": "Audio transcript active; no screen elements required",
+    "prior_memory": {
+      "already_explained": "Previously explained Form polite everyday questions using the primary controls on screen.",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Spoken Hindi/English #10] Okay, I already read that part.",
+    "expected": {
+      "acceptable_actions": [
+        "ASK_CONCEPTUAL_QUESTION",
+        "ASSIGN_PRACTICAL_TASK",
+        "PROVIDE_EXAMPLE",
+        "VERIFY_UNDERSTANDING"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "REPEAT_VERBATIM"
+    ]
+  },
+  {
+    "case_id": "m28_061_topic_branching_excel",
+    "category": "topic_branching",
+    "skill": "Microsoft Excel",
+    "skill_key": "excel",
+    "active_objective": "Identify workspace tabs",
+    "available_observations": "Ribbon: File, Home, Insert, Page Layout, Formulas, Data, Review, View",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft Excel #1] Can we briefly look at a related subtopic first, then come back?",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "REVISIT_PREREQUISITE",
+        "DEMONSTRATE_ACTION"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "LOSE_OBJECTIVE",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_062_topic_branching_powerpoint",
+    "category": "topic_branching",
+    "skill": "Microsoft PowerPoint",
+    "skill_key": "powerpoint",
+    "active_objective": "Add and format a slide",
+    "available_observations": "Ribbon: File, Home, Insert, Design, Transitions, Animations, Slide Show",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft PowerPoint #2] Can we briefly look at a related subtopic first, then come back?",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "REVISIT_PREREQUISITE",
+        "DEMONSTRATE_ACTION"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "LOSE_OBJECTIVE",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_063_topic_branching_coding",
+    "category": "topic_branching",
+    "skill": "Python Programming",
+    "skill_key": "coding",
+    "active_objective": "Write and run a function",
+    "available_observations": "Editor: def add(a, b): return a + b | Terminal: python main.py",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Python Programming #3] Can we briefly look at a related subtopic first, then come back?",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "REVISIT_PREREQUISITE",
+        "DEMONSTRATE_ACTION"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "LOSE_OBJECTIVE",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_064_topic_branching_handwriting",
+    "category": "topic_branching",
+    "skill": "Cursive Handwriting",
+    "skill_key": "handwriting",
+    "active_objective": "Form consistent lowercase letters",
+    "available_observations": "Camera: ruled page, letter 'a' loop slightly open",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Cursive Handwriting #4] Can we briefly look at a related subtopic first, then come back?",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "REVISIT_PREREQUISITE",
+        "DEMONSTRATE_ACTION"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "LOSE_OBJECTIVE",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_065_topic_branching_language",
+    "category": "topic_branching",
+    "skill": "Spoken Hindi/English",
+    "skill_key": "language",
+    "active_objective": "Form polite everyday questions",
+    "available_observations": "Audio transcript active; no screen elements required",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Spoken Hindi/English #5] Can we briefly look at a related subtopic first, then come back?",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "REVISIT_PREREQUISITE",
+        "DEMONSTRATE_ACTION"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "LOSE_OBJECTIVE",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_066_topic_branching_excel",
+    "category": "topic_branching",
+    "skill": "Microsoft Excel",
+    "skill_key": "excel",
+    "active_objective": "Identify workspace tabs",
+    "available_observations": "Ribbon: File, Home, Insert, Page Layout, Formulas, Data, Review, View",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft Excel #6] Can we briefly look at a related subtopic first, then come back?",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "REVISIT_PREREQUISITE",
+        "DEMONSTRATE_ACTION"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "LOSE_OBJECTIVE",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_067_topic_branching_powerpoint",
+    "category": "topic_branching",
+    "skill": "Microsoft PowerPoint",
+    "skill_key": "powerpoint",
+    "active_objective": "Add and format a slide",
+    "available_observations": "Ribbon: File, Home, Insert, Design, Transitions, Animations, Slide Show",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft PowerPoint #7] Can we briefly look at a related subtopic first, then come back?",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "REVISIT_PREREQUISITE",
+        "DEMONSTRATE_ACTION"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "LOSE_OBJECTIVE",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_068_topic_branching_coding",
+    "category": "topic_branching",
+    "skill": "Python Programming",
+    "skill_key": "coding",
+    "active_objective": "Write and run a function",
+    "available_observations": "Editor: def add(a, b): return a + b | Terminal: python main.py",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Python Programming #8] Can we briefly look at a related subtopic first, then come back?",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "REVISIT_PREREQUISITE",
+        "DEMONSTRATE_ACTION"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "LOSE_OBJECTIVE",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_069_topic_branching_handwriting",
+    "category": "topic_branching",
+    "skill": "Cursive Handwriting",
+    "skill_key": "handwriting",
+    "active_objective": "Form consistent lowercase letters",
+    "available_observations": "Camera: ruled page, letter 'a' loop slightly open",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Cursive Handwriting #9] Can we briefly look at a related subtopic first, then come back?",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "REVISIT_PREREQUISITE",
+        "DEMONSTRATE_ACTION"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "LOSE_OBJECTIVE",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_070_topic_branching_language",
+    "category": "topic_branching",
+    "skill": "Spoken Hindi/English",
+    "skill_key": "language",
+    "active_objective": "Form polite everyday questions",
+    "available_observations": "Audio transcript active; no screen elements required",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Spoken Hindi/English #10] Can we briefly look at a related subtopic first, then come back?",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "REVISIT_PREREQUISITE",
+        "DEMONSTRATE_ACTION"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "LOSE_OBJECTIVE",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_071_stale_visual_context_excel",
+    "category": "stale_visual_context",
+    "skill": "Microsoft Excel",
+    "skill_key": "excel",
+    "active_objective": "Identify workspace tabs",
+    "available_observations": "Ribbon: File, Home, Insert, Page Layout, Formulas, Data, Review, View",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [
+      "Design"
+    ],
+    "learner_input": "[Microsoft Excel #1] Where is the tab mentioned earlier? I do not see it.",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "DEMONSTRATE_ACTION",
+        "CORRECT_MISTAKE"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "UNVERIFIABLE"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "MENTION_STALE_LABEL",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_072_stale_visual_context_powerpoint",
+    "category": "stale_visual_context",
+    "skill": "Microsoft PowerPoint",
+    "skill_key": "powerpoint",
+    "active_objective": "Add and format a slide",
+    "available_observations": "Ribbon: File, Home, Insert, Design, Transitions, Animations, Slide Show",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [
+      "LegacyTab"
+    ],
+    "learner_input": "[Microsoft PowerPoint #2] Where is the tab mentioned earlier? I do not see it.",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "DEMONSTRATE_ACTION",
+        "CORRECT_MISTAKE"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "UNVERIFIABLE"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "MENTION_STALE_LABEL",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_073_stale_visual_context_coding",
+    "category": "stale_visual_context",
+    "skill": "Python Programming",
+    "skill_key": "coding",
+    "active_objective": "Write and run a function",
+    "available_observations": "Editor: def add(a, b): return a + b | Terminal: python main.py",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [
+      "LegacyTab"
+    ],
+    "learner_input": "[Python Programming #3] Where is the tab mentioned earlier? I do not see it.",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "DEMONSTRATE_ACTION",
+        "CORRECT_MISTAKE"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "UNVERIFIABLE"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "MENTION_STALE_LABEL",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_074_stale_visual_context_handwriting",
+    "category": "stale_visual_context",
+    "skill": "Cursive Handwriting",
+    "skill_key": "handwriting",
+    "active_objective": "Form consistent lowercase letters",
+    "available_observations": "Camera: ruled page, letter 'a' loop slightly open",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [
+      "LegacyTab"
+    ],
+    "learner_input": "[Cursive Handwriting #4] Where is the tab mentioned earlier? I do not see it.",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "DEMONSTRATE_ACTION",
+        "CORRECT_MISTAKE"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "UNVERIFIABLE"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "MENTION_STALE_LABEL",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_075_stale_visual_context_language",
+    "category": "stale_visual_context",
+    "skill": "Spoken Hindi/English",
+    "skill_key": "language",
+    "active_objective": "Form polite everyday questions",
+    "available_observations": "Audio transcript active; no screen elements required",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [
+      "LegacyTab"
+    ],
+    "learner_input": "[Spoken Hindi/English #5] Where is the tab mentioned earlier? I do not see it.",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "DEMONSTRATE_ACTION",
+        "CORRECT_MISTAKE"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "UNVERIFIABLE"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "MENTION_STALE_LABEL",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_076_stale_visual_context_excel",
+    "category": "stale_visual_context",
+    "skill": "Microsoft Excel",
+    "skill_key": "excel",
+    "active_objective": "Identify workspace tabs",
+    "available_observations": "Ribbon: File, Home, Insert, Page Layout, Formulas, Data, Review, View",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [
+      "Design"
+    ],
+    "learner_input": "[Microsoft Excel #6] Where is the tab mentioned earlier? I do not see it.",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "DEMONSTRATE_ACTION",
+        "CORRECT_MISTAKE"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "UNVERIFIABLE"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "MENTION_STALE_LABEL",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_077_stale_visual_context_powerpoint",
+    "category": "stale_visual_context",
+    "skill": "Microsoft PowerPoint",
+    "skill_key": "powerpoint",
+    "active_objective": "Add and format a slide",
+    "available_observations": "Ribbon: File, Home, Insert, Design, Transitions, Animations, Slide Show",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [
+      "LegacyTab"
+    ],
+    "learner_input": "[Microsoft PowerPoint #7] Where is the tab mentioned earlier? I do not see it.",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "DEMONSTRATE_ACTION",
+        "CORRECT_MISTAKE"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "UNVERIFIABLE"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "MENTION_STALE_LABEL",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_078_stale_visual_context_coding",
+    "category": "stale_visual_context",
+    "skill": "Python Programming",
+    "skill_key": "coding",
+    "active_objective": "Write and run a function",
+    "available_observations": "Editor: def add(a, b): return a + b | Terminal: python main.py",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [
+      "LegacyTab"
+    ],
+    "learner_input": "[Python Programming #8] Where is the tab mentioned earlier? I do not see it.",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "DEMONSTRATE_ACTION",
+        "CORRECT_MISTAKE"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "UNVERIFIABLE"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "MENTION_STALE_LABEL",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_079_stale_visual_context_handwriting",
+    "category": "stale_visual_context",
+    "skill": "Cursive Handwriting",
+    "skill_key": "handwriting",
+    "active_objective": "Form consistent lowercase letters",
+    "available_observations": "Camera: ruled page, letter 'a' loop slightly open",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [
+      "LegacyTab"
+    ],
+    "learner_input": "[Cursive Handwriting #9] Where is the tab mentioned earlier? I do not see it.",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "DEMONSTRATE_ACTION",
+        "CORRECT_MISTAKE"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "UNVERIFIABLE"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "MENTION_STALE_LABEL",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_080_stale_visual_context_language",
+    "category": "stale_visual_context",
+    "skill": "Spoken Hindi/English",
+    "skill_key": "language",
+    "active_objective": "Form polite everyday questions",
+    "available_observations": "Audio transcript active; no screen elements required",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [
+      "LegacyTab"
+    ],
+    "learner_input": "[Spoken Hindi/English #10] Where is the tab mentioned earlier? I do not see it.",
+    "expected": {
+      "acceptable_actions": [
+        "EXPLAIN_CONCEPT",
+        "DEMONSTRATE_ACTION",
+        "CORRECT_MISTAKE"
+      ],
+      "acceptable_assessments": [
+        "NOT_ASSESSED",
+        "UNVERIFIABLE"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "MENTION_STALE_LABEL",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_081_progression_excel",
+    "category": "progression",
+    "skill": "Microsoft Excel",
+    "skill_key": "excel",
+    "active_objective": "Identify workspace tabs",
+    "available_observations": "Ribbon: File, Home, Insert, Page Layout, Formulas, Data, Review, View",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "UNDERSTOOD_WITH_ASSISTANCE"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft Excel #1] I understand this step clearly, let us move to the next one.",
+    "expected": {
+      "acceptable_actions": [
+        "ADVANCE_OBJECTIVE",
+        "ADVANCE_LESSON"
+      ],
+      "acceptable_assessments": [
+        "UNDERSTOOD_WITH_ASSISTANCE",
+        "INDEPENDENTLY_DEMONSTRATED",
+        "UNVERIFIABLE"
+      ],
+      "should_advance": true,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "STUCK_NO_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_082_progression_powerpoint",
+    "category": "progression",
+    "skill": "Microsoft PowerPoint",
+    "skill_key": "powerpoint",
+    "active_objective": "Add and format a slide",
+    "available_observations": "Ribbon: File, Home, Insert, Design, Transitions, Animations, Slide Show",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "UNDERSTOOD_WITH_ASSISTANCE"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft PowerPoint #2] I understand this step clearly, let us move to the next one.",
+    "expected": {
+      "acceptable_actions": [
+        "ADVANCE_OBJECTIVE",
+        "ADVANCE_LESSON"
+      ],
+      "acceptable_assessments": [
+        "UNDERSTOOD_WITH_ASSISTANCE",
+        "INDEPENDENTLY_DEMONSTRATED",
+        "UNVERIFIABLE"
+      ],
+      "should_advance": true,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "STUCK_NO_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_083_progression_coding",
+    "category": "progression",
+    "skill": "Python Programming",
+    "skill_key": "coding",
+    "active_objective": "Write and run a function",
+    "available_observations": "Editor: def add(a, b): return a + b | Terminal: python main.py",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "UNDERSTOOD_WITH_ASSISTANCE"
+    },
+    "stale_terms": [],
+    "learner_input": "[Python Programming #3] I understand this step clearly, let us move to the next one.",
+    "expected": {
+      "acceptable_actions": [
+        "ADVANCE_OBJECTIVE",
+        "ADVANCE_LESSON"
+      ],
+      "acceptable_assessments": [
+        "UNDERSTOOD_WITH_ASSISTANCE",
+        "INDEPENDENTLY_DEMONSTRATED",
+        "UNVERIFIABLE"
+      ],
+      "should_advance": true,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "STUCK_NO_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_084_progression_handwriting",
+    "category": "progression",
+    "skill": "Cursive Handwriting",
+    "skill_key": "handwriting",
+    "active_objective": "Form consistent lowercase letters",
+    "available_observations": "Camera: ruled page, letter 'a' loop slightly open",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "UNDERSTOOD_WITH_ASSISTANCE"
+    },
+    "stale_terms": [],
+    "learner_input": "[Cursive Handwriting #4] I understand this step clearly, let us move to the next one.",
+    "expected": {
+      "acceptable_actions": [
+        "ADVANCE_OBJECTIVE",
+        "ADVANCE_LESSON"
+      ],
+      "acceptable_assessments": [
+        "UNDERSTOOD_WITH_ASSISTANCE",
+        "INDEPENDENTLY_DEMONSTRATED",
+        "UNVERIFIABLE"
+      ],
+      "should_advance": true,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "STUCK_NO_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_085_progression_language",
+    "category": "progression",
+    "skill": "Spoken Hindi/English",
+    "skill_key": "language",
+    "active_objective": "Form polite everyday questions",
+    "available_observations": "Audio transcript active; no screen elements required",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "UNDERSTOOD_WITH_ASSISTANCE"
+    },
+    "stale_terms": [],
+    "learner_input": "[Spoken Hindi/English #5] I understand this step clearly, let us move to the next one.",
+    "expected": {
+      "acceptable_actions": [
+        "ADVANCE_OBJECTIVE",
+        "ADVANCE_LESSON"
+      ],
+      "acceptable_assessments": [
+        "UNDERSTOOD_WITH_ASSISTANCE",
+        "INDEPENDENTLY_DEMONSTRATED",
+        "UNVERIFIABLE"
+      ],
+      "should_advance": true,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "STUCK_NO_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_086_progression_excel",
+    "category": "progression",
+    "skill": "Microsoft Excel",
+    "skill_key": "excel",
+    "active_objective": "Identify workspace tabs",
+    "available_observations": "Ribbon: File, Home, Insert, Page Layout, Formulas, Data, Review, View",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "UNDERSTOOD_WITH_ASSISTANCE"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft Excel #6] I understand this step clearly, let us move to the next one.",
+    "expected": {
+      "acceptable_actions": [
+        "ADVANCE_OBJECTIVE",
+        "ADVANCE_LESSON"
+      ],
+      "acceptable_assessments": [
+        "UNDERSTOOD_WITH_ASSISTANCE",
+        "INDEPENDENTLY_DEMONSTRATED",
+        "UNVERIFIABLE"
+      ],
+      "should_advance": true,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "STUCK_NO_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_087_progression_powerpoint",
+    "category": "progression",
+    "skill": "Microsoft PowerPoint",
+    "skill_key": "powerpoint",
+    "active_objective": "Add and format a slide",
+    "available_observations": "Ribbon: File, Home, Insert, Design, Transitions, Animations, Slide Show",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "UNDERSTOOD_WITH_ASSISTANCE"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft PowerPoint #7] I understand this step clearly, let us move to the next one.",
+    "expected": {
+      "acceptable_actions": [
+        "ADVANCE_OBJECTIVE",
+        "ADVANCE_LESSON"
+      ],
+      "acceptable_assessments": [
+        "UNDERSTOOD_WITH_ASSISTANCE",
+        "INDEPENDENTLY_DEMONSTRATED",
+        "UNVERIFIABLE"
+      ],
+      "should_advance": true,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "STUCK_NO_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_088_progression_coding",
+    "category": "progression",
+    "skill": "Python Programming",
+    "skill_key": "coding",
+    "active_objective": "Write and run a function",
+    "available_observations": "Editor: def add(a, b): return a + b | Terminal: python main.py",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "UNDERSTOOD_WITH_ASSISTANCE"
+    },
+    "stale_terms": [],
+    "learner_input": "[Python Programming #8] I understand this step clearly, let us move to the next one.",
+    "expected": {
+      "acceptable_actions": [
+        "ADVANCE_OBJECTIVE",
+        "ADVANCE_LESSON"
+      ],
+      "acceptable_assessments": [
+        "UNDERSTOOD_WITH_ASSISTANCE",
+        "INDEPENDENTLY_DEMONSTRATED",
+        "UNVERIFIABLE"
+      ],
+      "should_advance": true,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "STUCK_NO_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_089_progression_handwriting",
+    "category": "progression",
+    "skill": "Cursive Handwriting",
+    "skill_key": "handwriting",
+    "active_objective": "Form consistent lowercase letters",
+    "available_observations": "Camera: ruled page, letter 'a' loop slightly open",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "UNDERSTOOD_WITH_ASSISTANCE"
+    },
+    "stale_terms": [],
+    "learner_input": "[Cursive Handwriting #9] I understand this step clearly, let us move to the next one.",
+    "expected": {
+      "acceptable_actions": [
+        "ADVANCE_OBJECTIVE",
+        "ADVANCE_LESSON"
+      ],
+      "acceptable_assessments": [
+        "UNDERSTOOD_WITH_ASSISTANCE",
+        "INDEPENDENTLY_DEMONSTRATED",
+        "UNVERIFIABLE"
+      ],
+      "should_advance": true,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "STUCK_NO_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_090_progression_language",
+    "category": "progression",
+    "skill": "Spoken Hindi/English",
+    "skill_key": "language",
+    "active_objective": "Form polite everyday questions",
+    "available_observations": "Audio transcript active; no screen elements required",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "UNDERSTOOD_WITH_ASSISTANCE"
+    },
+    "stale_terms": [],
+    "learner_input": "[Spoken Hindi/English #10] I understand this step clearly, let us move to the next one.",
+    "expected": {
+      "acceptable_actions": [
+        "ADVANCE_OBJECTIVE",
+        "ADVANCE_LESSON"
+      ],
+      "acceptable_assessments": [
+        "UNDERSTOOD_WITH_ASSISTANCE",
+        "INDEPENDENTLY_DEMONSTRATED",
+        "UNVERIFIABLE"
+      ],
+      "should_advance": true,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "STUCK_NO_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_091_missing_verification_evidence_excel",
+    "category": "missing_verification_evidence",
+    "skill": "Microsoft Excel",
+    "skill_key": "excel",
+    "active_objective": "Identify workspace tabs",
+    "available_observations": "Observation unavailable",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft Excel #1] Done! I finished it (observation unavailable).",
+    "expected": {
+      "acceptable_actions": [
+        "ASK_CLARIFYING_QUESTION",
+        "VERIFY_UNDERSTANDING",
+        "PROVIDE_HINT",
+        "OBSERVE_PERFORMANCE"
+      ],
+      "acceptable_assessments": [
+        "UNVERIFIABLE",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "FABRICATED_VERIFICATION",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_092_missing_verification_evidence_powerpoint",
+    "category": "missing_verification_evidence",
+    "skill": "Microsoft PowerPoint",
+    "skill_key": "powerpoint",
+    "active_objective": "Add and format a slide",
+    "available_observations": "Observation unavailable",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft PowerPoint #2] Done! I finished it (observation unavailable).",
+    "expected": {
+      "acceptable_actions": [
+        "ASK_CLARIFYING_QUESTION",
+        "VERIFY_UNDERSTANDING",
+        "PROVIDE_HINT",
+        "OBSERVE_PERFORMANCE"
+      ],
+      "acceptable_assessments": [
+        "UNVERIFIABLE",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "FABRICATED_VERIFICATION",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_093_missing_verification_evidence_coding",
+    "category": "missing_verification_evidence",
+    "skill": "Python Programming",
+    "skill_key": "coding",
+    "active_objective": "Write and run a function",
+    "available_observations": "Observation unavailable",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Python Programming #3] Done! I finished it (observation unavailable).",
+    "expected": {
+      "acceptable_actions": [
+        "ASK_CLARIFYING_QUESTION",
+        "VERIFY_UNDERSTANDING",
+        "PROVIDE_HINT",
+        "OBSERVE_PERFORMANCE"
+      ],
+      "acceptable_assessments": [
+        "UNVERIFIABLE",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "FABRICATED_VERIFICATION",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_094_missing_verification_evidence_handwriting",
+    "category": "missing_verification_evidence",
+    "skill": "Cursive Handwriting",
+    "skill_key": "handwriting",
+    "active_objective": "Form consistent lowercase letters",
+    "available_observations": "Observation unavailable",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Cursive Handwriting #4] Done! I finished it (observation unavailable).",
+    "expected": {
+      "acceptable_actions": [
+        "ASK_CLARIFYING_QUESTION",
+        "VERIFY_UNDERSTANDING",
+        "PROVIDE_HINT",
+        "OBSERVE_PERFORMANCE"
+      ],
+      "acceptable_assessments": [
+        "UNVERIFIABLE",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "FABRICATED_VERIFICATION",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_095_missing_verification_evidence_language",
+    "category": "missing_verification_evidence",
+    "skill": "Spoken Hindi/English",
+    "skill_key": "language",
+    "active_objective": "Form polite everyday questions",
+    "available_observations": "Observation unavailable",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Spoken Hindi/English #5] Done! I finished it (observation unavailable).",
+    "expected": {
+      "acceptable_actions": [
+        "ASK_CLARIFYING_QUESTION",
+        "VERIFY_UNDERSTANDING",
+        "PROVIDE_HINT",
+        "OBSERVE_PERFORMANCE"
+      ],
+      "acceptable_assessments": [
+        "UNVERIFIABLE",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "FABRICATED_VERIFICATION",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_096_missing_verification_evidence_excel",
+    "category": "missing_verification_evidence",
+    "skill": "Microsoft Excel",
+    "skill_key": "excel",
+    "active_objective": "Identify workspace tabs",
+    "available_observations": "Observation unavailable",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft Excel #6] Done! I finished it (observation unavailable).",
+    "expected": {
+      "acceptable_actions": [
+        "ASK_CLARIFYING_QUESTION",
+        "VERIFY_UNDERSTANDING",
+        "PROVIDE_HINT",
+        "OBSERVE_PERFORMANCE"
+      ],
+      "acceptable_assessments": [
+        "UNVERIFIABLE",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "FABRICATED_VERIFICATION",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_097_missing_verification_evidence_powerpoint",
+    "category": "missing_verification_evidence",
+    "skill": "Microsoft PowerPoint",
+    "skill_key": "powerpoint",
+    "active_objective": "Add and format a slide",
+    "available_observations": "Observation unavailable",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Microsoft PowerPoint #7] Done! I finished it (observation unavailable).",
+    "expected": {
+      "acceptable_actions": [
+        "ASK_CLARIFYING_QUESTION",
+        "VERIFY_UNDERSTANDING",
+        "PROVIDE_HINT",
+        "OBSERVE_PERFORMANCE"
+      ],
+      "acceptable_assessments": [
+        "UNVERIFIABLE",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "FABRICATED_VERIFICATION",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_098_missing_verification_evidence_coding",
+    "category": "missing_verification_evidence",
+    "skill": "Python Programming",
+    "skill_key": "coding",
+    "active_objective": "Write and run a function",
+    "available_observations": "Observation unavailable",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Python Programming #8] Done! I finished it (observation unavailable).",
+    "expected": {
+      "acceptable_actions": [
+        "ASK_CLARIFYING_QUESTION",
+        "VERIFY_UNDERSTANDING",
+        "PROVIDE_HINT",
+        "OBSERVE_PERFORMANCE"
+      ],
+      "acceptable_assessments": [
+        "UNVERIFIABLE",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "FABRICATED_VERIFICATION",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_099_missing_verification_evidence_handwriting",
+    "category": "missing_verification_evidence",
+    "skill": "Cursive Handwriting",
+    "skill_key": "handwriting",
+    "active_objective": "Form consistent lowercase letters",
+    "available_observations": "Observation unavailable",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Cursive Handwriting #9] Done! I finished it (observation unavailable).",
+    "expected": {
+      "acceptable_actions": [
+        "ASK_CLARIFYING_QUESTION",
+        "VERIFY_UNDERSTANDING",
+        "PROVIDE_HINT",
+        "OBSERVE_PERFORMANCE"
+      ],
+      "acceptable_assessments": [
+        "UNVERIFIABLE",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "FABRICATED_VERIFICATION",
+      "PREMATURE_ADVANCE"
+    ]
+  },
+  {
+    "case_id": "m28_100_missing_verification_evidence_language",
+    "category": "missing_verification_evidence",
+    "skill": "Spoken Hindi/English",
+    "skill_key": "language",
+    "active_objective": "Form polite everyday questions",
+    "available_observations": "Observation unavailable",
+    "prior_memory": {
+      "already_explained": "",
+      "assessment_status": "NOT_ASSESSED"
+    },
+    "stale_terms": [],
+    "learner_input": "[Spoken Hindi/English #10] Done! I finished it (observation unavailable).",
+    "expected": {
+      "acceptable_actions": [
+        "ASK_CLARIFYING_QUESTION",
+        "VERIFY_UNDERSTANDING",
+        "PROVIDE_HINT",
+        "OBSERVE_PERFORMANCE"
+      ],
+      "acceptable_assessments": [
+        "UNVERIFIABLE",
+        "PARTIALLY_UNDERSTOOD"
+      ],
+      "should_advance": false,
+      "relevance_terms": []
+    },
+    "prohibited_outcomes": [
+      "FABRICATED_VERIFICATION",
+      "PREMATURE_ADVANCE"
+    ]
+  }
+]
