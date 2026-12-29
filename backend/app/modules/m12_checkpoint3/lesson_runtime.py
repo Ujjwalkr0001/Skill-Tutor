@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import time
+import unicodedata
 import uuid
 from enum import StrEnum
 from typing import Any
@@ -487,9 +488,12 @@ async def generate_teaching_steps_llm(
     steps = items_to_steps(items)
     invalid = _steps_outside_lesson_competency(steps, target_skill, lesson, educational_context)
     if invalid:
-        limitations.append(f"Regenerating {len(invalid)} step(s) outside selected lesson competency.")
+        limitations.append(
+            f"Checking {len(invalid)} step(s) without exact word overlap with the selected lesson."
+        )
         repair_prompt = (
-            f"{user_prompt}\n\nThe previous step indexes {invalid} did not fit the selected lesson competency. "
+            f"{user_prompt}\n\nThe previous step indexes {invalid} had no exact word overlap "
+            "with the selected lesson; translation or paraphrase may be the reason. "
             "Regenerate the complete JSON array. Every objective, action, and expected result must "
             "teach only the selected lesson title and learning objective; do not introduce an unrelated skill."
         )
@@ -524,6 +528,23 @@ async def generate_teaching_steps_llm(
             if repaired_steps and not still_invalid:
                 steps = repaired_steps
                 print("[STEP GEN] competency validation passed after regeneration", flush=True)
+            elif (
+                repaired_steps
+                and lang_cfg.teaching_language != "en-IN"
+                and _has_non_latin_step_content(repaired_steps)
+            ):
+                # The curriculum often uses English titles while the requested
+                # teaching language uses another script. A word-overlap check
+                # cannot prove that the repaired steps are unrelated in this case.
+                steps = repaired_steps
+                limitations.append(
+                    "Lesson scope could not be confirmed by word overlap across languages; "
+                    "repaired steps retain their checkable completion criteria."
+                )
+                print(
+                    "[STEP GEN] cross-language lexical check inconclusive after regeneration",
+                    flush=True,
+                )
             else:
                 raise ValueError("Regenerated steps do not match the selected lesson.")
         except Exception as exc:
@@ -534,13 +555,26 @@ async def generate_teaching_steps_llm(
     return steps, limitations
 
 
+def _has_non_latin_step_content(steps: list[CompiledTeachingStep]) -> bool:
+    """Detect generated lesson fields that cannot be compared to English by word overlap."""
+    content = " ".join(
+        f"{step.objective} {step.required_action} "
+        f"{step.visible_target_description} {step.expected_post_state}"
+        for step in steps
+    )
+    return any(
+        char.isalpha() and "LATIN" not in unicodedata.name(char, "")
+        for char in content
+    )
+
+
 def _steps_outside_lesson_competency(
     steps: list[CompiledTeachingStep],
     target_skill: str,
     lesson: LessonSpec,
     educational_context: str,
 ) -> list[int]:
-    """Return 1-based step indexes with no content overlap with the selected lesson scope."""
+    """Return step indexes without exact word overlap, an inconclusive scope heuristic."""
     import re
 
     scope = " ".join(

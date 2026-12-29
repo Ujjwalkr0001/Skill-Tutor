@@ -183,12 +183,12 @@ def expand_procedural_graph_bounded(
         ):
             records = session.run(
                 """
-                MATCH (n)-[r]->(m)
-                WHERE coalesce(n.learner_id, $lid) = $lid
-                  AND any(t IN $terms WHERE toLower(coalesce(n.name, n.title, '')) CONTAINS t)
-                RETURN coalesce(n.name, n.title, '') AS src,
+                MATCH (n:M113Concept {learner_id: $lid})-[r]->(m:M113Concept {learner_id: $lid})
+                WHERE r.learner_id = $lid
+                  AND any(t IN $terms WHERE toLower(n.name) CONTAINS t)
+                RETURN n.name AS src,
                        type(r) AS rel,
-                       coalesce(m.name, m.title, '') AS dst
+                       m.name AS dst
                 LIMIT $limit
                 """,
                 lid=learner_id,
