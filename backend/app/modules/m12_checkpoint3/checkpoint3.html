@@ -540,12 +540,8 @@
     svg#graphSvg { width: 100%; height: 240px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
     .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
     .hidden { display: none !important; }
-    .screen-tutor-panel { position:fixed; right:18px; bottom:82px; width:min(340px, calc(100vw - 36px)); z-index:1000; background:#fff; border:1px solid #d6ccc8; border-radius:16px; box-shadow:0 12px 36px #0003; padding:14px; }
-    .screen-tutor-panel[hidden] { display:none; }
-    .screen-tutor-panel video { width:100%; max-height:145px; object-fit:contain; background:#171212; border-radius:9px; margin:8px 0; }
-    .screen-tutor-panel .row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-    .screen-tutor-panel p { margin:7px 0; }
   </style>
+  <link rel="stylesheet" href="/checkpoint3/browser-screen-tutor.css" />
 </head>
 <body>
   <div class="app-shell">
@@ -698,12 +694,28 @@
   </div>
 
   <aside id="screenTutorPanel" class="screen-tutor-panel" aria-label="Screen learning tutor" hidden>
-    <div class="row" style="justify-content:space-between;"><strong>Screen learning tutor</strong><button id="screenTutorStop" type="button" class="btn-white-pill">Stop sharing</button></div>
-    <video id="screenTutorPreview" autoplay muted playsinline aria-label="Shared screen preview"></video>
-    <p id="screenTutorStatus" role="status" class="muted">Connecting...</p>
-    <p id="screenTutorCaption"></p>
-    <button id="screenTutorMic" type="button" class="btn-dark-pill">Ask by voice</button>
-    <button id="screenTutorPop" type="button" class="btn-white-pill">Keep tutor on top</button>
+    <div class="tutor-top">
+      <div class="tutor-status-chip"><span class="tutor-status-dot"></span><span id="screenTutorStatus" role="status">Connecting</span></div>
+      <div class="tutor-window-buttons">
+        <button id="screenTutorPop" type="button" class="tutor-icon-button" title="Keep tutor on top">Pop out</button>
+        <button id="screenTutorStop" type="button" class="tutor-icon-button" title="End session">&times;</button>
+      </div>
+    </div>
+    <div class="tutor-orb-stage">
+      <div class="tutor-orb" aria-hidden="true"></div>
+      <div id="screenTutorWave" class="tutor-wave" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+    </div>
+    <div id="screenTutorStepTitle" class="tutor-step-title">Ready to learn</div>
+    <div id="screenTutorCaption" class="tutor-caption">Connecting to your lesson...</div>
+    <div id="screenTutorDetail" class="tutor-detail">Watching and listening hands-free</div>
+    <button id="screenTutorStopSpeaking" type="button" class="tutor-stop-speaking">Stop speaking</button>
+    <div class="tutor-controls">
+      <button id="screenTutorMic" type="button">Mute mic</button>
+      <button id="screenTutorPause" type="button">Pause</button>
+      <button id="screenTutorNext" type="button">Done / Next</button>
+      <button id="screenTutorEnd" type="button" class="tutor-end">End session</button>
+    </div>
+    <video id="screenTutorPreview" class="tutor-preview" autoplay muted playsinline aria-label="Shared screen preview"></video>
   </aside>
 
   <!-- Floating Bottom Control Dock -->
@@ -746,10 +758,30 @@
       video: document.getElementById("screenTutorPreview"),
       status: document.getElementById("screenTutorStatus"),
       caption: document.getElementById("screenTutorCaption"),
+      detail: document.getElementById("screenTutorDetail"),
+      stepTitle: document.getElementById("screenTutorStepTitle"),
+      wave: document.getElementById("screenTutorWave"),
       micButton: document.getElementById("screenTutorMic"),
+      pauseButton: document.getElementById("screenTutorPause"),
+      stopSpeakingButton: document.getElementById("screenTutorStopSpeaking"),
+      nextButton: document.getElementById("screenTutorNext"),
+      endButton: document.getElementById("screenTutorEnd"),
       popButton: document.getElementById("screenTutorPop"),
       onTranscript: text => appendChat("user", text),
       onAnswer: text => { appendChat("tutor", text); consoleInstruction.textContent = text; },
+      onAction: action => sendSessAction(action),
+      onMuteChange: muted => {
+        isMuted = muted;
+        const button = document.getElementById("dockMuteBtn");
+        button.textContent = muted ? "Unmute mic" : "Mute mic";
+        button.classList.toggle("active-toggle", muted);
+      },
+      onPauseChange: paused => {
+        isPaused = paused;
+        const button = document.getElementById("dockPauseBtn");
+        button.textContent = paused ? "Resume lesson" : "Pause lesson";
+        button.classList.toggle("active-toggle", paused);
+      },
       onStop: () => { if (activeSessionId) sendSessAction("stop"); },
     });
     document.getElementById("screenTutorStop").onclick = () => browserTutor.stop();
@@ -825,6 +857,7 @@
         consoleInstruction.textContent = learnerSpeech;
         appendChat("tutor", learnerSpeech);
       }
+      browserTutor.updateLesson(s);
       renderStepsTimelineFromSession(s);
     }
 
@@ -880,12 +913,8 @@
       setConsoleState("ENDED", "paused");
     });
 
-    document.getElementById("dockMuteBtn").addEventListener("click", (e) => {
-      isMuted = !isMuted;
-      browserTutor.micButton.disabled = isMuted;
-      e.target.textContent = isMuted ? "Unmute mic" : "Mute mic";
-      e.target.classList.toggle("active-toggle", isMuted);
-      appendChat("note", isMuted ? "Microphone questions paused." : "Microphone questions enabled.");
+    document.getElementById("dockMuteBtn").addEventListener("click", () => {
+      browserTutor.setMuted(!browserTutor.muted);
     });
     document.getElementById("dockHighlightsBtn").addEventListener("click", (e) => {
       highlightsHidden = !highlightsHidden;
@@ -893,16 +922,11 @@
       e.target.classList.toggle("active-toggle", highlightsHidden);
       appendChat("note", highlightsHidden ? "Highlights hidden in the browser tutor." : "Highlights enabled in the browser tutor.");
     });
-    document.getElementById("dockPauseBtn").addEventListener("click", (e) => {
-      isPaused = !isPaused;
-      browserTutor.paused = isPaused;
-      e.target.textContent = isPaused ? "Resume lesson" : "Pause lesson";
-      e.target.classList.toggle("active-toggle", isPaused);
-      sendSessAction(isPaused ? "pause" : "resume");
+    document.getElementById("dockPauseBtn").addEventListener("click", () => {
+      browserTutor.setPaused(!browserTutor.paused);
     });
     document.getElementById("dockStopBtn").addEventListener("click", () => {
-      if (browserTutor.audio) browserTutor.audio.pause();
-      appendChat("note", "Tutor audio stopped.");
+      browserTutor.stopSpeaking();
     });
 
     document.getElementById("tutorWrongLink").addEventListener("click", () => {
@@ -1088,8 +1112,9 @@
               if (!bindResponse.ok) throw new Error(`Could not connect screen tutor (${bindResponse.status}).`);
               const ackResponse = await fetch(`/api/v1/cp3/sessions/${sdata.session.session_id}/ack`, { method: "POST" });
               if (!ackResponse.ok) throw new Error(`Could not start screen tutor (${ackResponse.status}).`);
-              renderSessionProgress(await ackResponse.json());
-              browserTutor.start(screenStream, sdata.session.session_id);
+              const snapshot = await ackResponse.json();
+              renderSessionProgress(snapshot);
+              browserTutor.start(screenStream, sdata.session.session_id, snapshot);
               screenStream = null;
               hint.textContent = "Screen tutor is active. Keep this browser tab open while learning.";
             } else if (sdata.launch_url) {

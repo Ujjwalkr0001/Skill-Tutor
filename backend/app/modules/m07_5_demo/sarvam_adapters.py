@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import base64
+import asyncio
+import io
+import subprocess
 import time
+import wave
 
 import httpx
 
@@ -16,6 +20,36 @@ SAARAS_ENDPOINT = "https://api.sarvam.ai/speech-to-text"
 SAARAS_MODEL = "saaras:v4"
 LLM_ENDPOINT = "https://api.sarvam.ai/v2/chat/completions"
 LLM_MODEL = "sarvam-105b-conversations"
+
+
+async def _webm_to_wav(audio_bytes: bytes) -> bytes | None:
+    """Convert a rejected browser WebM clip to a standard 16 kHz mono WAV."""
+    if len(audio_bytes) > 4_000_000:
+        return None
+    try:
+        result = await asyncio.to_thread(
+            subprocess.run,
+            [
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-i", "pipe:0",
+                "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1",
+            ],
+            input=audio_bytes,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=8,
+            check=False,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0 or not result.stdout:
+        return None
+    output = io.BytesIO()
+    with wave.open(output, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(16000)
+        wav.writeframes(result.stdout)
+    return output.getvalue()
 
 
 def validate_sarvam_api_key(settings: AppSettings) -> str:
@@ -203,19 +237,26 @@ async def transcribe_learner_audio(
     if not audio_bytes:
         raise ProviderError(message="Recorded audio file is empty.")
 
+    clean_type = content_type.split(";", 1)[0].strip().lower() or "audio/webm"
+    payload = {"model": SAARAS_MODEL, "language_code": language_code, "mode": "codemix"}
     t0 = time.perf_counter()
     try:
         async with httpx.AsyncClient(timeout=timeout_seconds) as client:
             resp = await client.post(
                 SAARAS_ENDPOINT,
                 headers={"api-subscription-key": key},
-                files={"file": (filename, audio_bytes, content_type)},
-                data={
-                    "model": SAARAS_MODEL,
-                    "language_code": language_code,
-                    "mode": "codemix",
-                },
+                files={"file": (filename, audio_bytes, clean_type)},
+                data=payload,
             )
+            if resp.status_code == 400 and clean_type in {"audio/webm", "video/webm"}:
+                wav_bytes = await _webm_to_wav(audio_bytes)
+                if wav_bytes:
+                    resp = await client.post(
+                        SAARAS_ENDPOINT,
+                        headers={"api-subscription-key": key},
+                        files={"file": ("question.wav", wav_bytes, "audio/wav")},
+                        data=payload,
+                    )
     except httpx.TimeoutException as exc:
         raise ProviderError(
             message="Sarvam Saaras STT request timed out.",
@@ -229,6 +270,18 @@ async def transcribe_learner_audio(
 
     latency_ms = round((time.perf_counter() - t0) * 1000, 1)
     if resp.status_code != 200:
+        try:
+            provider_error = resp.json().get("error") or {}
+            provider_code = str(provider_error.get("code") or "")[:80]
+            provider_message = str(provider_error.get("message") or "")[:180]
+        except (ValueError, AttributeError, TypeError):
+            provider_code = ""
+            provider_message = ""
+        print(
+            f"[STT ERROR] status={resp.status_code} code={provider_code!r} "
+            f"message={provider_message!r} mime={clean_type} bytes={len(audio_bytes)}",
+            flush=True,
+        )
         raise ProviderError(
             message=f"Sarvam Saaras STT failed (HTTP {resp.status_code}).",
             details={"status": str(resp.status_code), "model": SAARAS_MODEL},

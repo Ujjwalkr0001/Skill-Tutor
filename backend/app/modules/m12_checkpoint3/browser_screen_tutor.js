@@ -1,57 +1,198 @@
-/* Browser capture stays on the learner's device; only selected frames and voice turns reach the API. */
+/* The browser version of the original floating, hands-free tutor. */
 class BrowserScreenTutor {
-  constructor({ panel, video, status, caption, micButton, popButton, onTranscript, onAnswer, onStop }) {
-    Object.assign(this, { panel, video, status, caption, micButton, popButton, onTranscript, onAnswer, onStop });
+  constructor({ panel, video, status, caption, detail, stepTitle, wave, micButton,
+    pauseButton, stopSpeakingButton, nextButton, endButton, popButton,
+    onTranscript, onAnswer, onAction, onMuteChange, onPauseChange, onStop }) {
+    Object.assign(this, { panel, video, status, caption, detail, stepTitle, wave,
+      micButton, pauseButton, stopSpeakingButton, nextButton, endButton, popButton,
+      onTranscript, onAnswer, onAction, onMuteChange, onPauseChange, onStop });
     this.panelHome = panel.parentNode;
-    this.popWindow = null;
+    this.canvas = document.createElement("canvas");
+    this.waveBars = Array.from(wave.children);
+    this.generation = 0;
+    this.sessionId = null;
     this.stream = null;
     this.micStream = null;
+    this.audioContext = null;
+    this.audioProcessor = null;
     this.recorder = null;
-    this.timer = null;
-    this.inFlight = false;
-    this.paused = false;
     this.audio = null;
-    this.sessionId = null;
-    this.canvas = document.createElement("canvas");
-    this.micButton.addEventListener("click", () => this.toggleVoice());
+    this.popWindow = null;
+    this.timer = null;
+    this.voiceInFlight = false;
+    this.speechActive = false;
+    this.tutorSpeaking = false;
+    this.muted = false;
+    this.paused = false;
+    this.inFlight = false;
+    this.lastSpokenKey = "";
+    this.pendingStep = null;
     this.popButton.hidden = !window.documentPictureInPicture;
-    this.popButton.addEventListener("click", () => this.popOut());
+    this.popButton.onclick = () => this.popOut();
+    this.micButton.onclick = () => this.setMuted(!this.muted);
+    this.pauseButton.onclick = () => this.setPaused(!this.paused);
+    this.stopSpeakingButton.onclick = () => this.stopSpeaking();
+    this.nextButton.onclick = () => this.onAction("done");
+    this.endButton.onclick = () => this.stop();
+  }
+
+  setMode(label, mode, detail) {
+    this.status.textContent = label;
+    this.panel.dataset.mode = mode;
+    if (detail !== undefined) this.detail.textContent = detail;
   }
 
   async popOut() {
     if (!window.documentPictureInPicture || !this.stream || this.popWindow) return;
     try {
-      const popup = await window.documentPictureInPicture.requestWindow({ width: 360, height: 390 });
+      const popup = await window.documentPictureInPicture.requestWindow({ width: 360, height: 480 });
       this.popWindow = popup;
-      const style = popup.document.createElement("style");
-      style.textContent = "body{margin:0;font:14px system-ui;background:#fff}.screen-tutor-panel{padding:14px;box-sizing:border-box}.screen-tutor-panel video{display:none}.row{display:flex;gap:8px;align-items:center;justify-content:space-between}button{cursor:pointer;padding:8px;border:1px solid #bbb;border-radius:8px;background:#fff}#screenTutorMic{background:#171212;color:#fff}.muted{color:#666}p{margin:8px 0}";
-      popup.document.head.append(style);
+      const link = popup.document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = new URL("/checkpoint3/browser-screen-tutor.css", window.location.origin).href;
+      popup.document.head.append(link);
+      popup.document.body.style.cssText = "margin:0;background:#0e0305";
       popup.document.body.append(this.panel);
+      this.panel.classList.add("in-pip");
       this.popButton.hidden = true;
       popup.addEventListener("pagehide", () => this.restorePanel(), { once: true });
     } catch (error) {
-      this.status.textContent = `Could not keep tutor on top: ${error.message}`;
+      this.detail.textContent = `Pop out unavailable: ${error.message}`;
     }
   }
 
   restorePanel() {
     this.panelHome.append(this.panel);
+    this.panel.classList.remove("in-pip");
     this.popWindow = null;
     this.popButton.hidden = !window.documentPictureInPicture;
   }
 
-  start(stream, sessionId) {
+  async start(stream, sessionId, snapshot) {
     this.stop(false);
+    const generation = this.generation;
     this.stream = stream;
     this.sessionId = sessionId;
     this.video.srcObject = stream;
     this.video.muted = true;
     this.video.play().catch(() => {});
     this.panel.hidden = false;
-    this.status.textContent = "Screen shared. Tutor is watching for your next step.";
-    stream.getVideoTracks()[0].addEventListener("ended", () => this.stop(true), { once: true });
-    this.timer = setInterval(() => this.tick(), 4000);
-    setTimeout(() => this.tick(), 700);
+    this.setMode("Connecting", "thinking", "Starting hands-free microphone...");
+    stream.getVideoTracks()[0].addEventListener("ended", () => this.stop(), { once: true });
+    try {
+      await this.startMicrophone();
+      if (this.generation !== generation) return;
+      this.setMode("Listening", "listening", "Watching and listening hands-free");
+    } catch (error) {
+      this.setMode("Mic blocked", "error", "Allow microphone access to ask questions by voice.");
+    }
+    if (this.generation === generation) {
+      this.updateLesson(snapshot);
+      this.timer = setInterval(() => this.tick(), 4000);
+      setTimeout(() => this.tick(), 700);
+    }
+  }
+
+  async startMicrophone() {
+    const generation = this.generation;
+    const micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+    if (this.generation !== generation || !this.sessionId) {
+      micStream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    this.micStream = micStream;
+    this.audioContext = new AudioContext();
+    const source = this.audioContext.createMediaStreamSource(this.micStream);
+    const processor = this.audioContext.createScriptProcessor(2048, 1, 1);
+    const silent = this.audioContext.createGain();
+    silent.gain.value = 0;
+    source.connect(processor);
+    processor.connect(silent);
+    silent.connect(this.audioContext.destination);
+    processor.onaudioprocess = event => this.processAudio(event.inputBuffer.getChannelData(0));
+    this.audioProcessor = processor;
+    await this.audioContext.resume();
+  }
+
+  processAudio(samples) {
+    if (!this.sessionId || !this.stream) return;
+    let sum = 0;
+    for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
+    const rms = Math.sqrt(sum / samples.length);
+    const level = this.muted || this.paused ? 0 : Math.min(1, rms * 5);
+    this.waveBars.forEach((bar, index) => {
+      bar.style.height = `${5 + Math.round(level * (12 + (index % 5) * 4))}px`;
+    });
+    if (this.muted || this.paused || this.voiceInFlight) return;
+    const now = performance.now();
+    const threshold = this.tutorSpeaking ? 0.14 : 0.085;
+    if (rms >= threshold) {
+      this.silenceAt = 0;
+      if (!this.speechActive) this.beginUtterance(now);
+    } else if (this.speechActive) {
+      if (!this.silenceAt) this.silenceAt = now;
+      if (now - this.silenceAt >= 950) this.finishUtterance(now);
+    }
+    if (this.speechActive && now - this.speechStartedAt >= 20000) this.finishUtterance(now);
+  }
+
+  beginUtterance(now) {
+    if (!this.micStream || typeof MediaRecorder === "undefined") return;
+    try {
+      if (this.tutorSpeaking) this.stopSpeaking();
+      this.speechActive = true;
+      this.speechStartedAt = now;
+      this.silenceAt = 0;
+      this.startFrame = this.frame().catch(() => null);
+      const pieces = [];
+      const recorder = new MediaRecorder(this.micStream);
+      this.recorder = recorder;
+      recorder.ondataavailable = event => { if (event.data.size) pieces.push(event.data); };
+      recorder.onstop = () => {
+        if (!this.recordingShouldSend || !this.sessionId || !pieces.length) {
+          this.voiceInFlight = false;
+          return;
+        }
+        const mime = (recorder.mimeType || "audio/webm").split(";")[0];
+        this.sendVoice(new Blob(pieces, { type: mime }), this.startFrame, mime);
+      };
+      recorder.start();
+      this.setMode("Listening", "listening", "You are speaking...");
+    } catch (error) {
+      this.speechActive = false;
+      this.detail.textContent = `Microphone recording unavailable: ${error.message}`;
+    }
+  }
+
+  finishUtterance(now) {
+    if (!this.speechActive) return;
+    this.speechActive = false;
+    this.silenceAt = 0;
+    this.recordingShouldSend = now - this.speechStartedAt >= 350 && !this.muted && !this.paused;
+    this.voiceInFlight = this.recordingShouldSend;
+    if (this.recorder?.state === "recording") this.recorder.stop();
+    if (!this.recordingShouldSend) this.setMode("Listening", "listening", "Watching and listening hands-free");
+  }
+
+  setMuted(muted) {
+    this.muted = muted;
+    if (muted && this.speechActive) this.finishUtterance(performance.now());
+    this.micButton.textContent = muted ? "Unmute mic" : "Mute mic";
+    this.micButton.classList.toggle("is-active", muted);
+    this.onMuteChange(muted);
+    if (!this.tutorSpeaking) this.setMode(muted ? "Muted" : "Listening", muted ? "paused" : "listening");
+  }
+
+  setPaused(paused) {
+    this.paused = paused;
+    if (paused && this.speechActive) this.finishUtterance(performance.now());
+    this.pauseButton.textContent = paused ? "Resume" : "Pause";
+    this.pauseButton.classList.toggle("is-active", paused);
+    this.onPauseChange(paused);
+    if (this.sessionId) this.onAction(paused ? "pause" : "resume");
+    if (!this.tutorSpeaking) this.setMode(paused ? "Paused" : "Listening", paused ? "paused" : "listening");
   }
 
   async frame() {
@@ -65,7 +206,7 @@ class BrowserScreenTutor {
   }
 
   async tick() {
-    if (this.inFlight || this.paused || !this.stream || !this.sessionId) return;
+    if (this.inFlight || this.paused || this.speechActive || this.voiceInFlight || !this.sessionId) return;
     this.inFlight = true;
     try {
       const frame = await this.frame();
@@ -77,61 +218,107 @@ class BrowserScreenTutor {
       const response = await fetch("/api/v1/rt/live-tick", { method: "POST", body });
       if (!response.ok) throw new Error(`Screen check failed (${response.status})`);
       const result = await response.json();
-      if (result.ui_status) this.status.textContent = result.ui_status.replaceAll("_", " ");
-      if (result.caption) this.caption.textContent = result.caption;
-      if (result.audio_base64) this.playAudio(result.audio_base64, "audio/wav");
+      if (result.caption && !this.speechActive && !this.voiceInFlight) {
+        this.caption.textContent = result.caption;
+        if (result.audio_base64) this.playAudio(result.audio_base64, "audio/wav");
+      }
     } catch (error) {
-      this.status.textContent = error.message;
+      this.detail.textContent = error.message;
     } finally {
       this.inFlight = false;
     }
   }
 
   playAudio(base64, mime) {
-    if (this.audio) this.audio.pause();
+    this.stopSpeaking();
     this.audio = new Audio(`data:${mime};base64,${base64}`);
-    this.audio.play().catch(() => {});
+    const current = this.audio;
+    this.tutorSpeaking = true;
+    this.setMode("Tutor speaking", "speaking", "You can interrupt by speaking.");
+    const done = () => {
+      if (this.audio !== current) return;
+      this.tutorSpeaking = false;
+      this.setMode(this.muted ? "Muted" : "Listening", this.muted ? "paused" : "listening",
+        "Watching and listening hands-free");
+      if (this.pendingStep) {
+        const pending = this.pendingStep;
+        this.pendingStep = null;
+        this.speakStepInstruction(pending);
+      }
+    };
+    current.onended = done;
+    current.onerror = done;
+    current.play().catch(done);
   }
 
-  async toggleVoice() {
-    if (this.recorder && this.recorder.state === "recording") {
-      this.recorder.stop();
-      this.micButton.textContent = "Ask by voice";
-      return;
+  stopSpeaking() {
+    const wasSpeaking = this.tutorSpeaking;
+    if (this.audio) {
+      this.audio.pause();
+      this.audio = null;
     }
-    if (!this.sessionId || !this.stream) return;
-    try {
-      if (!this.micStream) this.micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const startFrame = await this.frame();
-      const pieces = [];
-      const recorder = new MediaRecorder(this.micStream);
-      this.recorder = recorder;
-      recorder.addEventListener("dataavailable", event => {
-        if (event.data.size) pieces.push(event.data);
-      });
-      recorder.addEventListener("stop", () => this.sendVoice(pieces, startFrame, recorder.mimeType));
-      recorder.start();
-      this.micButton.textContent = "Finish question";
-      this.status.textContent = "Listening to your question...";
-    } catch (error) {
-      this.status.textContent = `Microphone unavailable: ${error.message}`;
+    this.tutorSpeaking = false;
+    if (wasSpeaking && this.sessionId) {
+      this.setMode(this.muted ? "Muted" : "Listening", this.muted ? "paused" : "listening",
+        "Watching and listening hands-free");
     }
   }
 
-  async sendVoice(pieces, startFrame, mime) {
-    if (!this.sessionId || !this.stream || !pieces.length) return;
+  async speakStepInstruction(snapshot) {
+    if (!snapshot || !this.sessionId || this.speechActive || this.voiceInFlight) return;
+    const text = snapshot.learner_speech || snapshot.current_instruction;
+    if (!text) return;
     const sessionId = this.sessionId;
     try {
-      this.status.textContent = "Answering your question...";
+      const response = await fetch("/api/v1/demo/speak", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          session_id: sessionId,
+          text,
+          language: snapshot.language_config?.speech_synthesis_language || snapshot.language || "hi-IN",
+        }),
+      });
+      if (!response.ok) return;
+      const result = await response.json();
+      if (this.sessionId !== sessionId) return;
+      if (this.speechActive || this.voiceInFlight) {
+        this.pendingStep = snapshot;
+        return;
+      }
+      if (result.audio_base64) this.playAudio(result.audio_base64,
+        result.audio_mime_type || result.audio_mime || "audio/wav");
+    } catch {
+      this.detail.textContent = "Tutor voice is temporarily unavailable; text is still visible.";
+    }
+  }
+
+  updateLesson(snapshot) {
+    if (!snapshot || snapshot.session_id !== this.sessionId) return;
+    this.stepTitle.textContent = `Step ${snapshot.current_step_index} of ${snapshot.total_steps}: ${snapshot.lesson_title}`;
+    const key = `${snapshot.current_step_id}:${snapshot.retry_count}`;
+    if (key === this.lastSpokenKey) return;
+    this.lastSpokenKey = key;
+    this.caption.textContent = snapshot.learner_speech || snapshot.current_instruction || "";
+    if (this.voiceInFlight || this.speechActive) this.pendingStep = snapshot;
+    else this.speakStepInstruction(snapshot);
+  }
+
+  async sendVoice(audioBlob, startFramePromise, mime) {
+    const sessionId = this.sessionId;
+    if (!sessionId || !audioBlob.size) { this.voiceInFlight = false; return; }
+    try {
+      this.setMode("Thinking", "thinking", "Understanding your question...");
       const body = new FormData();
       body.append("session_id", sessionId);
       body.append("language", document.getElementById("langSelect").value || "hi-IN");
-      body.append("audio", new Blob(pieces, { type: mime }), mime.includes("mp4") ? "question.mp4" : "question.webm");
+      body.append("audio", audioBlob, mime === "audio/mp4" ? "question.mp4" : "question.webm");
+      const startFrame = await startFramePromise;
       if (startFrame) body.append("frame_start", startFrame, "start.jpg");
       const endFrame = await this.frame();
       if (endFrame) body.append("frame_end", endFrame, "end.jpg");
       const response = await fetch("/api/v1/demo/ask-live", { method: "POST", body });
-      if (!response.ok) throw new Error(`Voice question failed (${response.status})`);
+      if (!response.ok) throw new Error(`Voice request failed (${response.status})`);
       const result = await response.json();
       if (this.sessionId !== sessionId) return;
       if (result.transcript) this.onTranscript(result.transcript);
@@ -139,33 +326,56 @@ class BrowserScreenTutor {
         this.caption.textContent = result.answer;
         this.onAnswer(result.answer);
       }
-      if (result.audio_base64) this.playAudio(result.audio_base64, result.audio_mime || "audio/mpeg");
-      this.status.textContent = "Screen shared. Ask another question when ready.";
+      if (result.audio_base64) this.playAudio(result.audio_base64, result.audio_mime || "audio/wav");
+      else this.setMode("Listening", "listening", "Watching and listening hands-free");
     } catch (error) {
-      this.status.textContent = error.message;
+      this.setMode("Listening", "listening", error.message);
+    } finally {
+      this.voiceInFlight = false;
+      if (this.pendingStep && !this.tutorSpeaking) {
+        const pending = this.pendingStep;
+        this.pendingStep = null;
+        this.speakStepInstruction(pending);
+      }
     }
   }
 
   stop(notify = true) {
+    this.generation++;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    if (this.recorder && this.recorder.state === "recording") this.recorder.stop();
+    this.recordingShouldSend = false;
+    this.speechActive = false;
+    this.voiceInFlight = false;
+    if (this.recorder?.state === "recording") this.recorder.stop();
     this.recorder = null;
-    if (this.stream) this.stream.getTracks().forEach(track => track.stop());
+    if (this.audioProcessor) this.audioProcessor.disconnect();
+    this.audioProcessor = null;
+    if (this.audioContext) this.audioContext.close().catch(() => {});
+    this.audioContext = null;
     if (this.micStream) this.micStream.getTracks().forEach(track => track.stop());
-    this.stream = null;
     this.micStream = null;
+    if (this.stream) this.stream.getTracks().forEach(track => track.stop());
+    this.stream = null;
     this.sessionId = null;
     this.video.srcObject = null;
+    this.stopSpeaking();
     if (this.popWindow) {
       const popup = this.popWindow;
       this.restorePanel();
       popup.close();
     }
     this.panel.hidden = true;
-    this.micButton.textContent = "Ask by voice";
-    if (this.audio) this.audio.pause();
-    this.audio = null;
+    this.muted = false;
+    this.paused = false;
+    this.micButton.textContent = "Mute mic";
+    this.micButton.classList.toggle("is-active", false);
+    this.pauseButton.textContent = "Pause";
+    this.pauseButton.classList.toggle("is-active", false);
+    this.onMuteChange(false);
+    this.onPauseChange(false);
+    this.lastSpokenKey = "";
+    this.pendingStep = null;
     if (notify) this.onStop();
   }
 }
