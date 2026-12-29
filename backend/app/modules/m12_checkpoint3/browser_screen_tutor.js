@@ -578,6 +578,15 @@ class BrowserScreenTutor {
 
   async forwardAnnotationsToBridge(anns) {
     if (!this.sessionId) return false;
+    // Only monitor-level capture shares 1:1 normalized coordinates with the native full-screen overlay.
+    // Tab/window captures omit browser chrome/banners and shift boxes vertically.
+    const track = this.stream?.getVideoTracks?.()[0];
+    const surface = track?.getSettings?.().displaySurface;
+    if (surface && surface !== "monitor") {
+      this.detail.textContent = "Share Entire Screen for pixel-exact desktop highlights";
+      console.info(`[HV-027 BRIDGE] skipped native overlay for non-monitor displaySurface=${surface}`);
+      return false;
+    }
     const sid = this.sessionId;
     const payload = JSON.stringify({
       session_id: sid,
