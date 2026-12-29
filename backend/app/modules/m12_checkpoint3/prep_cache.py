@@ -79,16 +79,22 @@ def _cosine_similarity(a: list[float], b: list[float]) -> float:
     return dot / (na * nb)
 
 
-def compute_goal_key(raw_goal: str, proficiency_level: str, acquire_video: bool) -> str:
+def compute_goal_key(
+    raw_goal: str,
+    proficiency_level: str,
+    acquire_video: bool,
+    preferred_language: str = "hi-IN",
+) -> str:
     """
     Input:
         raw_goal (str): Natural-language learning goal.
         proficiency_level (str): Requested proficiency (`beginner`, `intermediate`, `advanced`).
         acquire_video (bool): Whether video acquisition is requested.
+        preferred_language (str): Teaching language code (e.g. `gu-IN`, `hi-IN`, `en-IN`).
 
     Processing:
-        1. Hash canonical shared skill parameters (language & learner ID kept separate so
-           shared educational knowledge can be reused safely across learners/languages).
+        1. Hash canonical topic, proficiency level, video flag, and normalized language
+           so courses prepared in different languages never collide in cache.
 
     Output:
         str: Stable 20-character hex cache key.
@@ -96,7 +102,11 @@ def compute_goal_key(raw_goal: str, proficiency_level: str, acquire_video: bool)
     Edge Cases Considered:
         - Case/whitespace normalized.
     """
-    raw = f"{raw_goal.strip().lower()}|{proficiency_level.strip().lower()}|{bool(acquire_video)}"
+    lang_norm = (preferred_language or "hi-IN").strip().lower()
+    raw = (
+        f"{raw_goal.strip().lower()}|{proficiency_level.strip().lower()}"
+        f"|{bool(acquire_video)}|{lang_norm}"
+    )
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:20]
 
 
@@ -315,7 +325,9 @@ class SkillPrepCache:
             - Never treats corrupted, expired, incomplete, or deleted-artifact entries as hits.
         """
         t0 = time.perf_counter()
-        exact_key = compute_goal_key(raw_goal, proficiency_level, acquire_video)
+        exact_key = compute_goal_key(
+            raw_goal, proficiency_level, acquire_video, preferred_language
+        )
         index = self._load_index()
         reused = [
             "resource_discovery",
@@ -375,7 +387,10 @@ class SkillPrepCache:
 
         best_key: str | None = None
         best_sim = -1.0
+        req_lang_norm = (preferred_language or "hi-IN").strip().lower()
         for k, meta in index.items():
+            if str(meta.get("preferred_language", "")).strip().lower() not in ("", req_lang_norm):
+                continue
             vec = meta.get("embedding")
             if not isinstance(vec, list):
                 continue
@@ -448,6 +463,7 @@ class SkillPrepCache:
         proficiency_level: str,
         acquire_video: bool,
         payload: dict[str, Any],
+        preferred_language: str = "hi-IN",
     ) -> str | None:
         """
         Input:
@@ -455,6 +471,7 @@ class SkillPrepCache:
             proficiency_level (str): Proficiency level tag.
             acquire_video (bool): Video acquisition flag.
             payload (dict[str, Any]): Completed preparation response payload.
+            preferred_language (str): Teaching language code stored in cache key & metadata.
 
         Processing:
             1. Skip saving incomplete/zero-resource preparations.
@@ -470,7 +487,8 @@ class SkillPrepCache:
         counts = payload.get("counts") or {}
         if int(counts.get("discovered", 0)) <= 0:
             return None
-        key = compute_goal_key(raw_goal, proficiency_level, acquire_video)
+        lang_norm = (preferred_language or "hi-IN").strip().lower()
+        key = compute_goal_key(raw_goal, proficiency_level, acquire_video, lang_norm)
         emb = await _embed_goal_optional(raw_goal)
         _atomic_write_json(self.cache_dir / f"{key}.json", payload)
         index = self._load_index()
@@ -479,6 +497,7 @@ class SkillPrepCache:
             "normalized_goal": raw_goal.strip().lower(),
             "target_skill": str((payload.get("curriculum") or {}).get("target_skill", "")),
             "proficiency_level": proficiency_level.strip().lower(),
+            "preferred_language": lang_norm,
             "acquire_video": bool(acquire_video),
             "pipeline_version": PIPELINE_VERSION,
             "content_hash": _payload_hash(payload),

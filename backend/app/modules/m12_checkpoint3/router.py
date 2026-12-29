@@ -545,7 +545,8 @@ async def acknowledge_lesson_context(session_id: str) -> dict[str, Any]:
 class SwitchLanguageRequest(BaseModel):
     """Runtime teaching language switch request preserving lesson progress."""
 
-    teaching_language: str
+    teaching_language: str | None = None
+    language: str | None = None
 
 
 @router.post("/api/v1/cp3/sessions/{session_id}/language")
@@ -566,8 +567,11 @@ async def switch_session_language(session_id: str, body: SwitchLanguageRequest) 
         - Returns HTTP 404 when session is missing.
         - Never restarts the course or discards progress.
     """
+    target_lang = (body.teaching_language or body.language or "").strip()
+    if not target_lang:
+        raise HTTPException(status_code=422, detail="teaching_language is required.")
     try:
-        sess = SESSION_MANAGER.switch_teaching_language(session_id, body.teaching_language)
+        sess = SESSION_MANAGER.switch_teaching_language(session_id, target_lang)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     print(
@@ -794,7 +798,9 @@ async def prepare_autonomous_learning(req: PrepareLearningRequest) -> dict[str, 
     cache_status = "COLD_MISS"
     cache_reason = "force_refresh" if req.force_refresh else "cache_miss"
     cache_sim: float | None = None
-    lock_key = compute_goal_key(goal_text, req.proficiency_level, req.acquire_video)
+    lock_key = compute_goal_key(
+        goal_text, req.proficiency_level, req.acquire_video, req.preferred_language
+    )
     async with _PREP_CACHE.get_lock(lock_key):
         if not req.force_refresh:
             hit = await _PREP_CACHE.lookup(
@@ -1053,6 +1059,7 @@ async def prepare_autonomous_learning(req: PrepareLearningRequest) -> dict[str, 
         proficiency_level=req.proficiency_level,
         acquire_video=req.acquire_video,
         payload=response_payload,
+        preferred_language=req.preferred_language,
     )
     if saved_key:
         print(f"[CP3 CACHE SAVED] key={saved_key} prep_ms={prep_ms}ms", flush=True)
