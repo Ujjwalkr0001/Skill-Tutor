@@ -805,6 +805,7 @@ class BrowserScreenTutor {
           let playing = false;
           let nextMode = null;
           let streamDoneTurnSeq = 0;
+          let turnHasAnnotation = false;
           const drain = async () => {
             if (playing) return;
             playing = true;
@@ -817,7 +818,9 @@ class BrowserScreenTutor {
                   this.caption.textContent = ph.say_text;
                   this.onAnswer(ph.say_text);
                 }
-                this.renderAnnotations(ph.annotations || [], Boolean(ph.clear_annotations));
+                const phAnns = Array.isArray(ph.annotations) ? ph.annotations : [];
+                if (phAnns.length > 0) turnHasAnnotation = true;
+                this.renderAnnotations(phAnns, Boolean(ph.clear_annotations) && !turnHasAnnotation);
                 if (ph.audio_base64) {
                   const completed = await this.playAudioBlobAsync(
                     ph.audio_base64,
