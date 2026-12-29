@@ -457,7 +457,7 @@ async def get_latest_teaching_session() -> dict[str, Any]:
     if get_settings().environment == "production":
         return {"active": False, "session": None}
     sess = SESSION_MANAGER.get_latest_session()
-    if sess is None:
+    if sess is None or sess.session_status in ("STOPPED", "COMPLETED"):
         return {"active": False, "session": None}
     return {"active": True, "session": _session_snapshot(sess.session_id)}
 

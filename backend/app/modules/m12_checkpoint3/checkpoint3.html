@@ -1340,12 +1340,57 @@
 
     document.getElementById("checkStepBtn").addEventListener("click", () => sendSessAction("check"));
     document.getElementById("skipStepBtn").addEventListener("click", () => sendSessAction("done"));
-    document.getElementById("endSessionTopBtn").addEventListener("click", () => {
-      browserTutor.stop(false);
-      sendSessAction("stop");
-      document.body.classList.remove("lesson-running");
+    function resetSessionUI() {
       if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-      setConsoleState("ENDED", "paused");
+      if (_prepStepTimer) { clearInterval(_prepStepTimer); _prepStepTimer = null; }
+      activeSessionId = null;
+      isPaused = false;
+      isMuted = false;
+      highlightsHidden = false;
+      lastInstructionText = "";
+      document.body.classList.remove("lesson-running");
+      const muteBtn = document.getElementById("dockMuteBtn");
+      if (muteBtn) { muteBtn.textContent = "Mute mic"; muteBtn.classList.remove("active-toggle"); }
+      const pauseBtn = document.getElementById("dockPauseBtn");
+      if (pauseBtn) { pauseBtn.textContent = "Pause lesson"; pauseBtn.classList.remove("active-toggle"); }
+      const hlBtn = document.getElementById("dockHighlightsBtn");
+      if (hlBtn) { hlBtn.textContent = "Hide highlights"; hlBtn.classList.remove("active-toggle"); }
+      stepsTimeline.innerHTML =
+        `<li class="step-item"><span class="step-dot">1</span>` +
+        `<span>Enter a skill above and click <b>Start lesson</b> to prepare your personalized steps.</span></li>`;
+      chatList.innerHTML = `<div class="bubble note">Live teaching messages and questions appear here.</div>`;
+      consoleInstruction.textContent =
+        "Choose any skill on the left to prepare resources, launch the floating tutor, and learn by voice.";
+      setConsoleState("READY", "");
+      detailsDrawer.classList.add("hidden");
+      prepCard.classList.add("hidden");
+      resultsWrap.classList.add("hidden");
+      document.getElementById("activeSessionCard").classList.add("hidden");
+      const emptyEl = document.getElementById("drawerEmptyState");
+      if (emptyEl) emptyEl.classList.remove("hidden");
+      const pathEl = document.getElementById("learnerPathList");
+      if (pathEl) pathEl.innerHTML = "";
+      const resGrid = document.getElementById("learnerResGrid");
+      if (resGrid) resGrid.innerHTML = "";
+      const hint = document.getElementById("launchHint");
+      if (hint) hint.textContent = "You'll be asked to share your screen.";
+    }
+
+    document.getElementById("endSessionTopBtn").addEventListener("click", async () => {
+      const sid = activeSessionId;
+      browserTutor.stop(false);
+      if (sid) {
+        try {
+          await fetch(`/api/v1/cp3/sessions/${sid}/action`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "stop" }),
+          });
+        } catch {
+          // Proceed with local UI reset even if network fails.
+        }
+      }
+      resetSessionUI();
     });
 
     document.getElementById("dockMuteBtn").addEventListener("click", () => {
@@ -1444,10 +1489,19 @@
     document.getElementById("sessCheckBtn").onclick = () => sendSessAction("check");
     document.getElementById("sessPauseBtn").onclick = () => sendSessAction("pause");
     document.getElementById("sessResumeBtn").onclick = () => sendSessAction("resume");
-    document.getElementById("sessStopBtn").onclick = () => {
+    document.getElementById("sessStopBtn").onclick = async () => {
+      const sid = activeSessionId;
       browserTutor.stop(false);
-      sendSessAction("stop");
-      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      if (sid) {
+        try {
+          await fetch(`/api/v1/cp3/sessions/${sid}/action`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "stop" }),
+          });
+        } catch {}
+      }
+      resetSessionUI();
     };
 
     // Show Developer details panel only in development mode (closed by default).
