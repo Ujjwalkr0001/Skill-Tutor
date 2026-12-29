@@ -7,7 +7,6 @@ import hashlib
 import json
 import math
 import os
-import re
 import time
 from pathlib import Path
 from typing import Any
@@ -131,6 +130,49 @@ def _payload_hash(payload: dict[str, Any]) -> str:
         "knowledge_unit_ids": payload.get("knowledge_unit_ids"),
     }
     return hashlib.sha256(json.dumps(core, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+
+
+async def _extract_canonical_topic(raw_goal: str) -> str | None:
+    """
+    Input:
+        raw_goal (str): Learner goal in any language or script.
+
+    Processing:
+        1. Call the configured Sarvam reasoning model once to normalize the goal
+           into a concise lowercase canonical topic phrase in English.
+        2. Preserve distinct products, subtopics, and goals (no merging subtopics).
+        3. Return `None` when API key is missing, call fails, or output is empty.
+
+    Output:
+        str | None: Normalized canonical topic string, or `None` on failure.
+    """
+    cleaned_goal = (raw_goal or "").strip()
+    if not cleaned_goal or not os.getenv("SARVAM_API_KEY", "").strip():
+        return None
+    try:
+        from backend.app.core.config import get_settings
+        from backend.app.modules.m07_5_demo.sarvam_adapters import (
+            generate_sarvam_reasoning_response,
+        )
+
+        settings = get_settings()
+        raw, _latency = await generate_sarvam_reasoning_response(
+            settings=settings,
+            system_prompt=(
+                "Extract the canonical learning topic from the user's goal as a concise "
+                "lowercase English phrase (1 to 5 words). Strip filler phrases like 'teach me', "
+                "'basics', 'for beginners', and language names, but KEEP different products, "
+                "tools, subtopics, and distinct goals separate. Respond with ONLY the topic "
+                "phrase and nothing else."
+            ),
+            user_prompt=cleaned_goal,
+            max_tokens=20,
+            timeout_seconds=8.0,
+        )
+        topic = " ".join((raw or "").strip().lower().strip(".\"'`").split())
+        return topic if topic and len(topic) <= 80 else None
+    except Exception:
+        return None
 
 
 async def _embed_goal_optional(goal_text: str) -> list[float] | None:
@@ -386,22 +428,18 @@ class SkillPrepCache:
                 lookup_ms=round((time.perf_counter() - t0) * 1000, 2),
             )
 
+        req_canonical = await _extract_canonical_topic(raw_goal)
+        if not req_canonical:
+            return CacheLookupResult(
+                status="MISS",
+                reason="canonical_topic_unavailable",
+                lookup_ms=round((time.perf_counter() - t0) * 1000, 2),
+            )
+
         best_key: str | None = None
         best_sim = -1.0
         req_lang_norm = (preferred_language or "hi-IN").strip().lower()
         req_prof = proficiency_level.strip().lower()
-        _STOP = {
-            "teach", "me", "learn", "learning", "want", "to", "in", "for", "of",
-            "the", "a", "an", "and", "from", "scratch", "basics", "basic", "course",
-            "beginner", "intermediate", "advanced", "please", "how", "i", "my",
-            "hindi", "english", "gujarati", "tamil", "bengali", "marathi", "telugu",
-            "kannada", "malayalam", "punjabi", "odia", "hinglish", "mujhe", "sikhana",
-            "sikhna", "seekhna", "hai", "microsoft",
-        }
-        req_tokens = {
-            tok for tok in re.findall(r"[a-z0-9]+", raw_goal.lower())
-            if len(tok) >= 2 and tok not in _STOP
-        }
         for k, meta in index.items():
             cached_lang = str(meta.get("preferred_language", "")).strip().lower()
             # Never reuse entries with missing or mismatched language (HV-002 / HV-015).
@@ -409,17 +447,11 @@ class SkillPrepCache:
                 continue
             cached_prof_chk = str(meta.get("proficiency_level", "")).strip().lower()
             # Never reuse entries for a different proficiency level on semantic match (HV-015).
-            if cached_prof_chk and cached_prof_chk != req_prof:
+            if not cached_prof_chk or cached_prof_chk != req_prof:
                 continue
-            # Require exact canonical topic token-set equality so e.g. "canva" never
-            # matches "excel", "Microsoft Word" never matches "Microsoft Excel", and
-            # "Excel charts" never matches "Excel" (HV-015).
-            cached_topic_text = f"{meta.get('target_skill', '')} {meta.get('normalized_goal', '')}".lower()
-            cached_tokens = {
-                tok for tok in re.findall(r"[a-z0-9]+", cached_topic_text)
-                if len(tok) >= 2 and tok not in _STOP
-            }
-            if not req_tokens or req_tokens != cached_tokens:
+            # Require exact canonical topic equality across any language or script (HV-015).
+            cached_canonical = str(meta.get("canonical_topic", "")).strip().lower()
+            if not cached_canonical or cached_canonical != req_canonical:
                 continue
             vec = meta.get("embedding")
             if not isinstance(vec, list):
@@ -520,12 +552,14 @@ class SkillPrepCache:
         lang_norm = (preferred_language or "hi-IN").strip().lower()
         key = compute_goal_key(raw_goal, proficiency_level, acquire_video, lang_norm)
         emb = await _embed_goal_optional(raw_goal)
+        canonical_topic = await _extract_canonical_topic(raw_goal)
         _atomic_write_json(self.cache_dir / f"{key}.json", payload)
         index = self._load_index()
         index[key] = {
             "cache_key": key,
             "normalized_goal": raw_goal.strip().lower(),
             "target_skill": str((payload.get("curriculum") or {}).get("target_skill", "")),
+            "canonical_topic": canonical_topic or "",
             "proficiency_level": proficiency_level.strip().lower(),
             "preferred_language": lang_norm,
             "acquire_video": bool(acquire_video),
