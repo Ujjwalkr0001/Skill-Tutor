@@ -77,42 +77,16 @@ class PrepareLearningRequest(BaseModel):
     force_refresh: bool = False
 
 
-def _select_teaching_mode(
-    raw_goal: str,
-    target_skill: str,
+def _build_teaching_mode_payload(
+    modality: str,
     acquired_count: int = 0,
     ku_count: int = 0,
+    classification_source: str = "llm",
 ) -> dict[str, Any]:
-    """
-    Input:
-        raw_goal (str): Learner's natural-language goal.
-        target_skill (str): Parsed target skill label.
-        acquired_count (int): Number of actually acquired educational resources.
-        ku_count (int): Number of usable knowledge units extracted.
-
-    Processing:
-        1. Match whole-word task modality cues using regex word boundaries (`\\b...\\b`)
-           so substrings like `"ide"` inside `"video"`/`"guide"` never trigger screen mode.
-        2. Enforce honest readiness: when `acquired_count == 0` and `ku_count == 0`,
-           return `INSUFFICIENT_EVIDENCE` (never `READY_FOR_VERIFIED_TEACHING`).
-
-    Output:
-        dict[str, Any]: Teaching mode, launch button/endpoint, capabilities, and readiness.
-
-    Edge Cases Considered:
-        - Hand embroidery, origami, and handwriting strictly select `CAMERA_INTERACTIVE`.
-        - Never overstates readiness when zero content was acquired.
-    """
-    text = f"{raw_goal} {target_skill}".lower()
+    """Build teaching mode descriptor from normalized modality (`SCREEN`/`CAMERA`/`VOICE`/`UNSURE`)."""
     has_evidence = acquired_count > 0 or ku_count > 0
-
-    screen_pat = (
-        r"\b(excel|powerpoint|microsoft word|ms word|python|"
-        r"programming|coding|vs code|vscode|ide|spreadsheet)\b"
-    )
-    audio_pat = r"\b(french|spanish|german|pronunciation|speaking|conversational|guitar|singing)\b"
-
-    if re.search(screen_pat, text):
+    norm = (modality or "").strip().upper()
+    if norm == "SCREEN":
         return {
             "mode": "SCREEN_INTERACTIVE",
             "button_label": "Start Screen Learning",
@@ -129,11 +103,10 @@ def _select_teaching_mode(
             "readiness": (
                 "READY_FOR_VERIFIED_TEACHING" if has_evidence else "INSUFFICIENT_EVIDENCE"
             ),
-            "reason": (
-                "Digital workflow detected; browser screen sharing and hosted tutoring selected."
-            ),
+            "reason": "Software/screen-based skill; browser screen sharing and voice guidance selected.",
+            "classification_source": classification_source,
         }
-    if re.search(audio_pat, text):
+    if norm == "VOICE":
         return {
             "mode": "AUDIO_INTERACTIVE",
             "button_label": "Start Voice Learning",
@@ -142,29 +115,87 @@ def _select_teaching_mode(
             "capture_sources": ["Microphone"],
             "capabilities": ["Saaras v4 STT", "Sarvam LLM", "Bulbul v4 Flash WS TTS"],
             "readiness": "GUIDANCE_ONLY" if has_evidence else "INSUFFICIENT_EVIDENCE",
-            "reason": (
-                "Spoken/audio skill detected; conversational voice selected "
-                "(phoneme scoring experimental)."
-            ),
+            "reason": "Spoken or audio skill; conversational voice guidance selected.",
+            "classification_source": classification_source,
+        }
+    if norm == "CAMERA":
+        return {
+            "mode": "CAMERA_INTERACTIVE",
+            "button_label": "Start Camera Learning",
+            "launch_url": "/api/v1/amve/camera-test",
+            "launch_endpoint": None,
+            "capture_sources": ["Live Camera", "Microphone"],
+            "capabilities": [
+                "OpenCV AMVE Verification",
+                "Gemma 4 On-Demand",
+                "SVG Camera Overlay",
+                "Saaras v4",
+                "Bulbul v4 WS",
+            ],
+            "readiness": "PARTIALLY_VERIFIABLE" if has_evidence else "INSUFFICIENT_EVIDENCE",
+            "reason": "Physical or visual skill; live camera overlay and voice guidance selected.",
+            "classification_source": classification_source,
         }
     return {
-        "mode": "CAMERA_INTERACTIVE",
-        "button_label": "Start Camera Learning",
-        "launch_url": "/api/v1/amve/camera-test",
+        "mode": "ASK_LEARNER",
+        "button_label": "Choose how to learn",
+        "launch_url": None,
         "launch_endpoint": None,
-        "capture_sources": ["Live Camera", "Microphone"],
-        "capabilities": [
-            "OpenCV AMVE Verification",
-            "Gemma 4 On-Demand",
-            "SVG Camera Overlay",
-            "Saaras v4",
-            "Bulbul v4 WS",
-        ],
-        "readiness": "PARTIALLY_VERIFIABLE" if has_evidence else "INSUFFICIENT_EVIDENCE",
-        "reason": (
-            "Physical/visual skill detected; live camera + SVG overlay + voice tutor selected."
-        ),
+        "capture_sources": [],
+        "capabilities": ["Screen share", "Camera", "Voice"],
+        "readiness": "NEEDS_MODE_CHOICE",
+        "reason": "Not sure whether this skill is best learned with screen share, camera, or voice. Please choose.",
+        "classification_source": classification_source,
     }
+
+
+async def _select_teaching_mode(
+    raw_goal: str,
+    target_skill: str,
+    acquired_count: int = 0,
+    ku_count: int = 0,
+) -> dict[str, Any]:
+    """
+    Classify the best teaching modality (`SCREEN`, `CAMERA`, `VOICE`, or `UNSURE`)
+    using the configured Sarvam reasoning LLM (temperature 0, zero hardcoded app names).
+    """
+    if not os.getenv("SARVAM_API_KEY", "").strip():
+        return _build_teaching_mode_payload(
+            "UNSURE", acquired_count, ku_count, classification_source="fallback_unsure"
+        )
+    try:
+        from backend.app.core.config import get_settings
+        from backend.app.modules.m07_5_demo.sarvam_adapters import (
+            generate_sarvam_reasoning_response,
+        )
+
+        settings = get_settings()
+        raw, _ms = await generate_sarvam_reasoning_response(
+            settings=settings,
+            system_prompt=(
+                "Classify how a learner should best be guided live for this skill. "
+                "Respond with EXACTLY ONE word:\n"
+                "- SCREEN: done on a computer, browser, web app, or software interface.\n"
+                "- CAMERA: physical, hands-on, paper, craft, or real-world visual activity.\n"
+                "- VOICE: spoken language, conversation, pronunciation, or listening-only skill.\n"
+                "- UNSURE: ambiguous or could equally fit multiple modes.\n"
+                "Respond with ONLY SCREEN, CAMERA, VOICE, or UNSURE."
+            ),
+            user_prompt=f"Goal: {raw_goal}\nSkill: {target_skill}",
+            max_tokens=8,
+            timeout_seconds=8.0,
+            temperature=0.0,
+        )
+        token = (raw or "").strip().upper().strip(".\"'`")
+        if token in {"SCREEN", "CAMERA", "VOICE", "UNSURE"}:
+            return _build_teaching_mode_payload(
+                token, acquired_count, ku_count, classification_source="llm"
+            )
+    except Exception:
+        pass
+    return _build_teaching_mode_payload(
+        "UNSURE", acquired_count, ku_count, classification_source="fallback_unsure"
+    )
 
 
 @router.get("/checkpoint3", response_class=HTMLResponse)
@@ -845,6 +876,15 @@ async def prepare_autonomous_learning(req: PrepareLearningRequest) -> dict[str, 
                         ),
                     }
                 ] + list(cached_payload.get("stages") or [])
+                cached_tm = cached_payload.get("teaching_mode") or {}
+                if cached_tm.get("classification_source") != "llm":
+                    counts_c = cached_payload.get("counts") or {}
+                    cached_payload["teaching_mode"] = await _select_teaching_mode(
+                        goal_text,
+                        cached_plan.target_skill,
+                        acquired_count=int(counts_c.get("acquired", 0)),
+                        ku_count=int(counts_c.get("knowledge_units", 0)),
+                    )
                 print(
                     f"[CP3 CACHE {hit.status}] key={hit.cache_key} sim={hit.similarity} "
                     f"prep_ms={prep_ms}ms goal={goal_text!r}",
@@ -1003,7 +1043,7 @@ async def prepare_autonomous_learning(req: PrepareLearningRequest) -> dict[str, 
             (n.get("id", "") if isinstance(n, dict) else getattr(n, "id", "")) for n in graph.nodes
         ],
     )
-    teaching_mode = _select_teaching_mode(
+    teaching_mode = await _select_teaching_mode(
         goal_text, plan.target_skill, acquired_count=total_acquired, ku_count=len(all_kus)
     )
     stages.append(
