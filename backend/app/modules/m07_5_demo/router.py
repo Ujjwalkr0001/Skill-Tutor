@@ -2399,7 +2399,7 @@ async def ask_live_tutor_stream(
                 if not anns and spoken_text:
                     import re as _re_hl
                     spoken_text = _re_hl.sub(
-                        r"(?i)\b(i have highlighted|highlighted for you|i've highlighted)\b",
+                        r"(?i)\b(i have highlighted|i've highlighted|highlighted for you|highlighted it|i have marked|i've marked|i marked)\b",
                         "look at",
                         spoken_text,
                     ).strip()
