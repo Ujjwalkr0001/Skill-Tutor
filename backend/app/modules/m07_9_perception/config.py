@@ -11,7 +11,7 @@ class PerceptionConfig(BaseModel):
     ocr_provider: str = "rapidocr"
     det_limit_side_len: int = Field(default=480, ge=160, le=1920)
     use_angle_cls: bool = False
-    intra_op_num_threads: int = Field(default=4, ge=1, le=32)
+    intra_op_num_threads: int = Field(default=1, ge=1, le=32)
 
     # Change detection & incremental OCR thresholds
     diff_pixel_threshold: int = Field(default=18, ge=1, le=255)

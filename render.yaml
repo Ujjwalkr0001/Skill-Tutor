@@ -17,8 +17,22 @@ services:
         value: pgvector
       - key: OMP_NUM_THREADS
         value: "1"
+      - key: OMP_WAIT_POLICY
+        value: PASSIVE
       - key: OPENBLAS_NUM_THREADS
         value: "1"
+      - key: NUMEXPR_NUM_THREADS
+        value: "1"
+      - key: VECLIB_MAXIMUM_THREADS
+        value: "1"
+      - key: MALLOC_ARENA_MAX
+        value: "2"
+      - key: MALLOC_TRIM_THRESHOLD_
+        value: "65536"
+      - key: ONNXRUNTIME_DISABLE_MEM_ARENA
+        value: "1"
+      - key: LOW_MEMORY_MODE
+        value: "true"
       - key: SARVAM_API_KEY
         sync: false
       - key: POSTGRES_DSN

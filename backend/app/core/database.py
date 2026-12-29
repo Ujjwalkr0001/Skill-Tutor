@@ -99,18 +99,21 @@ def create_database_engine(database_url: str, echo: bool = False) -> AsyncEngine
         - Avoids passing PostgreSQL-only `connect_args` when using SQLite for unit tests.
     """
     normalized_url = normalize_database_url(database_url)
-    connect_args: dict[str, int] = {}
+    engine_kwargs: dict[str, object] = {
+        "echo": echo,
+        "pool_pre_ping": True,
+    }
     if normalized_url.startswith("postgresql+asyncpg"):
+        connect_args: dict[str, int] = {}
         netloc = urlsplit(normalized_url).netloc
         if "-pooler." in netloc or "pooler" in netloc:
             connect_args["statement_cache_size"] = 0
+        engine_kwargs["connect_args"] = connect_args
+        engine_kwargs["pool_size"] = 3
+        engine_kwargs["max_overflow"] = 2
+        engine_kwargs["pool_recycle"] = 300
 
-    return create_async_engine(
-        normalized_url,
-        echo=echo,
-        pool_pre_ping=True,
-        connect_args=connect_args,
-    )
+    return create_async_engine(normalized_url, **engine_kwargs)
 
 
 def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

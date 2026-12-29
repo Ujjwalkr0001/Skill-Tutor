@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import uuid
+from typing import TYPE_CHECKING
 
 import certifi
 from backend.app.core.config import AppSettings
 from backend.app.core.exceptions import ConfigurationError, ValidationError
 from backend.app.modules.m06_graph.enums import CoreNodeType, CoreRelationshipType
 from backend.app.modules.m06_graph.schemas import GraphEdge, GraphNode, ProceduralGraphSnapshot
-from neo4j import AsyncDriver, AsyncGraphDatabase, TrustCustomCAs
+
+if TYPE_CHECKING:
+    from neo4j import AsyncDriver
 
 _ALLOWED_NODE_LABELS = frozenset(t.value for t in CoreNodeType)
 _ALLOWED_REL_TYPES = frozenset(t.value for t in CoreRelationshipType)
@@ -33,6 +36,7 @@ def create_neo4j_driver(settings: AppSettings) -> AsyncDriver:
         - Raises ConfigurationError clearly if any credential is missing.
         - Never logs or exposes `neo4j_password`.
     """
+    from neo4j import AsyncGraphDatabase, TrustCustomCAs
     if (
         not settings.neo4j_uri
         or not settings.neo4j_username

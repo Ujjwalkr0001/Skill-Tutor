@@ -184,7 +184,13 @@ class RapidOCRProvider:
                     t0 = time.perf_counter()
                     from rapidocr_onnxruntime import RapidOCR
 
-                    self._engine = RapidOCR(det_limit_side_len=self._config.det_limit_side_len)
+                    self._engine = RapidOCR(
+                        det_limit_side_len=self._config.det_limit_side_len,
+                        det_limit_type="max",
+                        use_cls=self._config.use_angle_cls,
+                        intra_op_num_threads=self._config.intra_op_num_threads,
+                        inter_op_num_threads=1,
+                    )
                     self.init_latency_ms = round((time.perf_counter() - t0) * 1000, 1)
                     self.initialized = True
         return self._engine

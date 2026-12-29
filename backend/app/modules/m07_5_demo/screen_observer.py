@@ -184,9 +184,22 @@ def _get_ocr_engine() -> Any:
     """
     global _OCR_ENGINE
     if _OCR_ENGINE is None:
+        import os
+
         from rapidocr_onnxruntime import RapidOCR
 
-        _OCR_ENGINE = RapidOCR(det_limit_side_len=480)
+        low_mem = os.getenv("LOW_MEMORY_MODE", "").lower() == "true"
+        side_len = 640 if low_mem else 800
+        # The input crop is already capped at 800 px wide. The library's default
+        # "min" mode enlarges a short ribbon crop before detection; "max" keeps
+        # inference bounded by the pixels the learner actually sent.
+        _OCR_ENGINE = RapidOCR(
+            det_limit_side_len=side_len,
+            det_limit_type="max",
+            use_cls=False,
+            intra_op_num_threads=1,
+            inter_op_num_threads=1,
+        )
     return _OCR_ENGINE
 
 
@@ -361,11 +374,13 @@ def extract_screen_observations(
     crop_h = max(160, int(img.height * 0.48))
     arr = np.asarray(img.crop((0, 0, img.width, crop_h)))
 
-    engine = _get_ocr_engine()
     acquired = _OCR_LOCK.acquire(blocking=not non_blocking)
     if not acquired:
         return None
     try:
+        # Keep lazy model construction inside the same lock as inference. This
+        # prevents concurrent requests from allocating duplicate ONNX sessions.
+        engine = _get_ocr_engine()
         raw_results, _elapse = engine(arr, use_cls=False)
     finally:
         _OCR_LOCK.release()
