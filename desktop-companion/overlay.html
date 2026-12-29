@@ -13,6 +13,7 @@
         <span class="status-pill" id="statusPill">Ready</span>
       </div>
       <div class="win-btns no-drag">
+        <button id="themeToggleBtn" class="icon-btn" title="Toggle light / dark theme" aria-label="Toggle theme">&#9790;</button>
         <button id="consoleBtn" class="console-btn" title="Open Main Tutor Console">Console</button>
         <button id="collapseBtn" class="icon-btn" title="Expand / Collapse">&minus;</button>
         <button id="endBtn" class="icon-btn" title="Close Companion">&times;</button>
@@ -77,5 +78,23 @@
   </div>
   <audio id="tutorAudio" class="hidden"></audio>
   <script src="overlay.js"></script>
+  <script>
+    (function () {
+      const btn = document.getElementById("themeToggleBtn");
+      const root = document.documentElement;
+      function applyTheme(t) {
+        root.setAttribute("data-theme", t);
+        if (btn) btn.innerHTML = t === "light" ? "&#9790;" : "&#9728;";
+        try { localStorage.setItem("hv_theme", t); } catch {}
+      }
+      const saved = (function () { try { return localStorage.getItem("hv_theme"); } catch { return null; } })();
+      applyTheme(saved === "light" ? "light" : "dark");
+      if (btn) {
+        btn.addEventListener("click", () => {
+          applyTheme(root.getAttribute("data-theme") === "light" ? "dark" : "light");
+        });
+      }
+    })();
+  </script>
 </body>
 </html>

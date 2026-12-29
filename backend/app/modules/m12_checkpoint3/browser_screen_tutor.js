@@ -52,7 +52,28 @@ class BrowserScreenTutor {
       link.rel = "stylesheet";
       link.href = new URL("/checkpoint3/browser-screen-tutor.css", window.location.origin).href;
       popup.document.head.append(link);
-      popup.document.body.style.cssText = "margin:0;background:#0e0305";
+      const syncTheme = () => {
+        const theme = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+        popup.document.documentElement.setAttribute("data-theme", theme);
+      };
+      popup.document.documentElement.classList.add("in-pip-doc");
+      popup.document.body.classList.add("pip-body");
+      syncTheme();
+      this.themeObserver = new MutationObserver(syncTheme);
+      this.themeObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-theme"],
+      });
+      if (!this.returnButton) {
+        const ret = document.createElement("button");
+        ret.type = "button";
+        ret.className = "tutor-return-button";
+        ret.title = "Return tutor to page";
+        ret.textContent = "Return";
+        ret.onclick = () => { if (this.popWindow) this.popWindow.close(); };
+        this.popButton.parentNode?.insertBefore(ret, this.popButton);
+        this.returnButton = ret;
+      }
       popup.document.body.append(this.panel);
       this.panel.classList.add("in-pip");
       this.popButton.hidden = true;
@@ -63,6 +84,10 @@ class BrowserScreenTutor {
   }
 
   restorePanel() {
+    if (this.themeObserver) {
+      this.themeObserver.disconnect();
+      this.themeObserver = null;
+    }
     this.panelHome.append(this.panel);
     this.panel.classList.remove("in-pip");
     this.popWindow = null;
@@ -198,7 +223,8 @@ class BrowserScreenTutor {
 
   async frame() {
     if (!this.stream || this.video.readyState < 2) return null;
-    const width = Math.min(this.video.videoWidth, 1280);
+    // The server caps live OCR frames at 800 px, so avoid sending larger JPEGs.
+    const width = Math.min(this.video.videoWidth, 800);
     if (!width) return null;
     this.canvas.width = width;
     this.canvas.height = Math.round(width * this.video.videoHeight / this.video.videoWidth);

@@ -10,12 +10,15 @@
   <div class="call-shell">
     <!-- Pre-call setup view -->
     <section id="setupView" class="setup-card">
-      <div class="brand-row">
-        <div class="brand-orb"></div>
-        <div>
-          <h1>HunarVerse AI</h1>
-          <p class="muted">Hands-Free Live AI Skill Tutor &bull; <span class="accent">Powered by Sarvam AI</span></p>
+      <div class="brand-row" style="justify-content:space-between;">
+        <div style="display:flex;align-items:center;gap:14px;">
+          <div class="brand-orb"></div>
+          <div>
+            <h1>HunarVerse AI</h1>
+            <p class="muted">Hands-Free Live AI Skill Tutor &bull; <span class="accent">Powered by Sarvam AI</span></p>
+          </div>
         </div>
+        <button id="themeToggleBtn" class="small-btn" type="button">Dark mode</button>
       </div>
 
       <div class="setup-grid">
@@ -112,5 +115,19 @@
 
   <audio id="tutorAudio" class="hidden"></audio>
   <script src="/demo/static/app.js"></script>
+  <script>
+    (function () {
+      const btn = document.getElementById("themeToggleBtn");
+      const root = document.documentElement;
+      function applyTheme(t) {
+        root.setAttribute("data-theme", t);
+        if (btn) btn.textContent = t === "dark" ? "Light mode" : "Dark mode";
+        try { localStorage.setItem("hv_theme", t); } catch {}
+      }
+      const saved = (function () { try { return localStorage.getItem("hv_theme"); } catch { return null; } })();
+      applyTheme(saved === "dark" ? "dark" : "light");
+      if (btn) btn.addEventListener("click", () => applyTheme(root.getAttribute("data-theme") === "dark" ? "light" : "dark"));
+    })();
+  </script>
 </body>
 </html>

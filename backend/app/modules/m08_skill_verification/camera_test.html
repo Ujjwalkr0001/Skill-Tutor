@@ -6,23 +6,41 @@
   <title>HunarVerse AI — Tier 1 Live Camera Skill Test (AMVE)</title>
   <style>
     :root {
-      --bg: #0b1220;
-      --card: #121c2f;
-      --border: #243451;
-      --text: #e5eefc;
-      --muted: #93a7c7;
-      --accent: #38bdf8;
-      --ok: #22c55e;
-      --warn: #f59e0b;
+      --bg: linear-gradient(135deg, #fff8f5 0%, #ffe9e7 52%, #fff4ef 100%);
+      --card: rgba(255, 255, 255, 0.96);
+      --surface: #faf3f1;
+      --border: rgba(23, 18, 18, 0.10);
+      --text: #171212;
+      --muted: #6f6262;
+      --accent: #d91c2b;
+      --ok: #15803d;
+      --warn: #b45309;
+      --bad: #d91c2b;
+    }
+    html[data-theme="dark"] {
+      --bg: linear-gradient(135deg, #0d0304 0%, #1c0508 52%, #100305 100%);
+      --card: rgba(27, 7, 10, 0.94);
+      --surface: #280b10;
+      --border: rgba(248, 113, 113, 0.22);
+      --text: #fff5f5;
+      --muted: rgba(254, 202, 202, 0.72);
+      --accent: #ff4d5a;
+      --ok: #4ade80;
+      --warn: #fbbf24;
       --bad: #fb7185;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
       padding: 20px;
+      min-height: 100vh;
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
+    }
+    button:focus-visible, select:focus-visible, summary:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
     }
     .wrap { max-width: 980px; margin: 0 auto; }
     header {
@@ -51,7 +69,7 @@
       font-size: 13px;
       cursor: pointer;
     }
-    button.primary { background: #0284c7; border-color: #0ea5e9; font-weight: 600; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; border-radius: 999px; }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
     label.toggle { display: inline-flex; align-items: center; gap: 6px; }
     .grid {
@@ -112,7 +130,8 @@
       border-radius: 999px;
       font-size: 12px;
       font-weight: 700;
-      background: #1e293b;
+      background: var(--surface);
+      border: 1px solid var(--border);
       color: var(--text);
       width: fit-content;
     }
@@ -120,22 +139,23 @@
     .badge.PARTIALLY_CORRECT { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
     .badge.INCORRECT { background: rgba(251, 113, 133, 0.2); color: #fb7185; }
     .feedback {
-      font-size: 15px;
-      line-height: 1.4;
-      background: #0b1324;
+      font-size: 14.5px;
+      line-height: 1.45;
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px;
+      border-radius: 12px;
+      padding: 10px 12px;
       min-height: 48px;
+      color: var(--text);
     }
     pre {
-      margin: 0;
-      background: #0b1324;
+      margin: 8px 0 0;
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: 10px;
       padding: 10px;
-      font-size: 12px;
-      color: #cbd5e1;
+      font-size: 11.5px;
+      color: var(--muted);
       overflow: auto;
       max-height: 220px;
     }
@@ -149,7 +169,10 @@
         <h1>HunarVerse AI — Tier 1 Live Camera Skill Test</h1>
         <div class="sub">Module 08 AMVE prototype: dark pen on white paper inside the dashed box</div>
       </div>
-      <div id="status" class="sub">Camera stopped</div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <div id="status" class="sub">Camera stopped</div>
+        <button id="themeToggleBtn" type="button">Dark mode</button>
+      </div>
     </header>
 
     <div class="controls">
@@ -176,12 +199,15 @@
       <div class="panel">
         <div id="verdictBadge" class="badge">WAITING</div>
         <div id="feedbackBox" class="feedback">Camera start karke white paper par dark circle ya 'A' dikhao, ya <b>Speak (Ask Tutor)</b> dabakar bolkar poocho.</div>
-        <div id="voiceBox" class="feedback" style="font-size:13px; color:#cbd5e1;">
+        <div id="voiceBox" class="feedback" style="font-size:13px;">
           <b>You:</b> —<br/>
           <b>Tutor (Sarvam):</b> —
         </div>
         <div id="metrics" class="tip">Sharpness: — | Brightness: — | Loss: — | Latency: —</div>
-        <pre id="details">{}</pre>
+        <details class="tip">
+          <summary style="cursor:pointer;font-weight:600;">Technical details</summary>
+          <pre id="details">{}</pre>
+        </details>
         <div class="tip">
           Note: Yeh Tier 1 prototype clean high-contrast white paper + dark marker/pen ke liye hai.
           Handwriting mode mein structural crossbar & proportions check hote hain (full OCR classification nahi).
@@ -191,6 +217,20 @@
   </div>
 
   <canvas id="captureCanvas" style="display:none"></canvas>
+  <script>
+    (function () {
+      const btn = document.getElementById("themeToggleBtn");
+      const root = document.documentElement;
+      function applyTheme(t) {
+        root.setAttribute("data-theme", t);
+        if (btn) btn.textContent = t === "dark" ? "Light mode" : "Dark mode";
+        try { localStorage.setItem("hv_theme", t); } catch {}
+      }
+      const saved = (function () { try { return localStorage.getItem("hv_theme"); } catch { return null; } })();
+      applyTheme(saved === "dark" ? "dark" : "light");
+      if (btn) btn.addEventListener("click", () => applyTheme(root.getAttribute("data-theme") === "dark" ? "light" : "dark"));
+    })();
+  </script>
 
   <script>
     const video = document.getElementById("video");
