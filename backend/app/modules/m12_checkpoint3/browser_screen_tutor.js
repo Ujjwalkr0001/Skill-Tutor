@@ -27,6 +27,7 @@ class BrowserScreenTutor {
     this.paused = false;
     this.inFlight = false;
     this.lastSpokenKey = "";
+    this._spokenOrInFlightKeys = new Set();
     this.pendingStep = null;
     this.popButton.hidden = !window.documentPictureInPicture;
     this.popButton.onclick = () => this.popOut();
@@ -339,10 +340,19 @@ class BrowserScreenTutor {
     }
   }
 
+  _stepSpeakKey(snapshot) {
+    if (!snapshot) return "";
+    const sid = snapshot.session_id || this.sessionId || "";
+    return `${sid}:${snapshot.current_step_id || ""}:${snapshot.retry_count ?? 0}`;
+  }
+
   async speakStepInstruction(snapshot) {
     if (!snapshot || !this.sessionId || this.speechActive || this.voiceInFlight) return;
     const text = snapshot.learner_speech || snapshot.current_instruction;
     if (!text) return;
+    const key = this._stepSpeakKey(snapshot);
+    if (key && this._spokenOrInFlightKeys.has(key)) return;
+    if (key) this._spokenOrInFlightKeys.add(key);
     const sessionId = this.sessionId;
     const language = snapshot.language_config?.speech_synthesis_language || snapshot.language || "hi-IN";
     const controller = new AbortController();
@@ -362,6 +372,7 @@ class BrowserScreenTutor {
       const result = await response.json();
       if (this.sessionId !== sessionId) return;
       if (this.speechActive || this.voiceInFlight) {
+        if (key) this._spokenOrInFlightKeys.delete(key);
         this.pendingStep = snapshot;
         return;
       }
@@ -370,9 +381,13 @@ class BrowserScreenTutor {
         result.audio_mime_type || result.audio_mime || "audio/wav", text, language);
     } catch (error) {
       if (this.sessionId !== sessionId) return;
-      if (this.speechActive || this.voiceInFlight) this.pendingStep = snapshot;
-      else this.speakWithBrowser(text, language, error.name === "AbortError"
-        ? "Speech service timed out" : error.message);
+      if (this.speechActive || this.voiceInFlight) {
+        if (key) this._spokenOrInFlightKeys.delete(key);
+        this.pendingStep = snapshot;
+      } else {
+        this.speakWithBrowser(text, language, error.name === "AbortError"
+          ? "Speech service timed out" : error.message);
+      }
     } finally {
       clearTimeout(timeout);
     }
@@ -381,7 +396,7 @@ class BrowserScreenTutor {
   updateLesson(snapshot) {
     if (!snapshot || snapshot.session_id !== this.sessionId) return;
     this.stepTitle.textContent = `Step ${snapshot.current_step_index} of ${snapshot.total_steps}: ${snapshot.lesson_title}`;
-    const key = `${snapshot.current_step_id}:${snapshot.retry_count}`;
+    const key = this._stepSpeakKey(snapshot);
     if (key === this.lastSpokenKey) return;
     this.lastSpokenKey = key;
     this.caption.textContent = snapshot.learner_speech || snapshot.current_instruction || "";
@@ -463,6 +478,7 @@ class BrowserScreenTutor {
     this.onMuteChange(false);
     this.onPauseChange(false);
     this.lastSpokenKey = "";
+    this._spokenOrInFlightKeys.clear();
     this.pendingStep = null;
     if (notify) this.onStop();
   }

@@ -1239,9 +1239,11 @@
         : "speaking";
       setConsoleState(stateName, orbMode);
 
-      const learnerSpeech = s.learner_speech || s.current_instruction || "";
-      if (learnerSpeech && learnerSpeech !== lastInstructionText) {
-        lastInstructionText = learnerSpeech;
+      const learnerSpeech = (s.learner_speech || s.current_instruction || "").trim();
+      const normSpeech = learnerSpeech.replace(/\s+/g, " ");
+      const speechKey = `${s.session_id}:${s.current_step_id || ""}:${s.retry_count ?? 0}:${normSpeech}`;
+      if (normSpeech && speechKey !== lastInstructionText) {
+        lastInstructionText = speechKey;
         consoleInstruction.textContent = learnerSpeech;
         appendChat("tutor", learnerSpeech);
       }
@@ -1749,8 +1751,8 @@
               const ackResponse = await fetch(`/api/v1/cp3/sessions/${sdata.session.session_id}/ack`, { method: "POST" });
               if (!ackResponse.ok) throw new Error(`Could not start screen tutor (${ackResponse.status}).`);
               const snapshot = await ackResponse.json();
-              renderSessionProgress(snapshot);
               browserTutor.start(screenStream, sdata.session.session_id, snapshot);
+              renderSessionProgress(snapshot);
               screenStream = null;
               hint.textContent = "Screen tutor is active. Keep this browser tab open while learning.";
             } else if (sdata.launch_url) {
