@@ -3179,7 +3179,9 @@ async def ask_tutor_live_parallel(
     llm_ms = vision_ms
 
     # Fast Sarvam GPU box grounding when local OCR produced no boxes (e.g. Render free tier).
-    if not selected_boxes and latest_bytes and answer:
+    # Never ground/highlight when the structured reply explicitly marked target_confident=False.
+    _target_unconfident = ped_decision is not None and not ped_decision.target_confident
+    if not selected_boxes and latest_bytes and answer and not _target_unconfident:
         import os as _os
         import re as _re_loc
 

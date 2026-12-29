@@ -1,0 +1,52 @@
+"""Unit tests for HV-026 (sentence-boundary splitting) and HV-027 (target_confident gate)."""
+
+from __future__ import annotations
+
+from backend.app.modules.m07_8_live_conversation.streaming_segmenter import (
+    split_sentences,
+    trim_to_sentence_boundary,
+)
+from backend.app.modules.m12_checkpoint3.pedagogy import parse_pedagogical_output
+
+
+def test_trim_to_sentence_boundary_drops_cut_tail() -> None:
+    text = "पहले Home टैब खोलें। फिर Insert पर क्लि"
+    assert trim_to_sentence_boundary(text) == "पहले Home टैब खोलें।"
+
+
+def test_trim_to_sentence_boundary_preserves_complete_sentences() -> None:
+    text = "First open the Home tab. Then click Bold."
+    assert trim_to_sentence_boundary(text) == text
+    assert split_sentences(text) == ["First open the Home tab.", "Then click Bold."]
+
+
+def test_trim_to_sentence_boundary_keeps_single_short_clause() -> None:
+    text = "Open the ribbon"
+    assert trim_to_sentence_boundary(text) == "Open the ribbon"
+
+
+def test_parse_pedagogical_output_suppresses_boxes_when_target_not_confident() -> None:
+    id_map = {
+        "B1": {"text": "Home", "nx1": 0.1, "ny1": 0.1, "nx2": 0.2, "ny2": 0.2},
+    }
+    raw = (
+        "REPLY_LANG: hi-IN | STYLE: native | LOCK: KEEP\n"
+        '{"speech":"Home टैब देखें।","needs_screen":true,"target_confident":false,"target_ids":["B1"]}'
+    )
+    decision = parse_pedagogical_output(raw, id_map)
+    assert decision.target_confident is False
+    assert decision.selected_boxes == []
+    assert decision.snap_status == "MISS"
+
+
+def test_parse_pedagogical_output_allows_boxes_when_target_confident() -> None:
+    id_map = {
+        "B1": {"text": "Home", "nx1": 0.1, "ny1": 0.1, "nx2": 0.2, "ny2": 0.2},
+    }
+    raw = (
+        "REPLY_LANG: hi-IN | STYLE: native | LOCK: KEEP\n"
+        '{"speech":"Home टैब पर क्लिक करें।","needs_screen":true,"target_confident":true,"target_ids":["B1"]}'
+    )
+    decision = parse_pedagogical_output(raw, id_map)
+    assert decision.target_confident is True
+    assert len(decision.selected_boxes) == 1

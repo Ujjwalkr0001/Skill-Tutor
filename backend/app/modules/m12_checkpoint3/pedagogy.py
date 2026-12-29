@@ -104,6 +104,7 @@ class TutorStep(BaseModel):
     say: str
     selected_boxes: list[dict[str, Any]] = Field(default_factory=list)
     snap_status: str = "MISS"
+    target_confident: bool = False
     next_mode: NextTurnMode = NextTurnMode.WAIT_ANSWER
 
 
@@ -118,6 +119,7 @@ class PedagogicalDecision(BaseModel):
     spoken_reply: str = ""
     selected_boxes: list[dict[str, Any]] = Field(default_factory=list)
     snap_status: str = "MISS"
+    target_confident: bool = False
     raw_target_line: str = "NONE"
     steps: list[TutorStep] = Field(default_factory=list)
     reply_lang: str = "KEEP"  # BCP-47 code or "KEEP"
@@ -321,22 +323,27 @@ def parse_pedagogical_output(
             "speech" in structured or "target_ids" in structured
         ):
             target_ids = structured.get("target_ids")
+            tc = bool(structured.get("target_confident", False))
             target_text = ",".join(str(item) for item in target_ids) if isinstance(target_ids, list) else "NONE"
             p_say, p_boxes, p_status = parse_id_selection_response(
                 json.dumps(
                     {
                         "speech": str(structured.get("speech") or ""),
-                        "target_ids": target_ids if isinstance(target_ids, list) else [],
+                        "target_ids": target_ids if isinstance(target_ids, list) and tc else [],
                     }
                 ),
                 id_map,
             )
+            if not tc:
+                p_boxes = []
+                p_status = "MISS"
             if p_say:
                 parsed_steps.append(
                     TutorStep(
                         say=p_say,
                         selected_boxes=p_boxes,
                         snap_status=p_status,
+                        target_confident=tc,
                         next_mode=NextTurnMode.CONTINUE,
                     )
                 )
@@ -457,6 +464,7 @@ def parse_pedagogical_output(
             spoken_reply=first.say,
             selected_boxes=first.selected_boxes,
             snap_status=first.snap_status,
+            target_confident=any(st.target_confident for st in parsed_steps),
             raw_target_line=target_line,
             steps=parsed_steps,
             reply_lang=reply_lang,
