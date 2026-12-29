@@ -1094,7 +1094,10 @@
       <button id="screenTutorNext" type="button">Done / Next</button>
       <button id="screenTutorEnd" type="button" class="tutor-end">End session</button>
     </div>
-    <video id="screenTutorPreview" class="tutor-preview" autoplay muted playsinline aria-label="Shared screen preview"></video>
+    <div id="screenTutorPreviewWrap" class="tutor-preview-wrap">
+      <video id="screenTutorPreview" class="tutor-preview" autoplay muted playsinline aria-label="Shared screen preview"></video>
+      <canvas id="screenTutorAnnCanvas" class="tutor-ann-canvas" aria-hidden="true"></canvas>
+    </div>
   </aside>
 
   <!-- Floating Bottom Control Dock -->
@@ -1135,6 +1138,8 @@
     const browserTutor = new BrowserScreenTutor({
       panel: document.getElementById("screenTutorPanel"),
       video: document.getElementById("screenTutorPreview"),
+      previewWrap: document.getElementById("screenTutorPreviewWrap"),
+      annCanvas: document.getElementById("screenTutorAnnCanvas"),
       status: document.getElementById("screenTutorStatus"),
       caption: document.getElementById("screenTutorCaption"),
       detail: document.getElementById("screenTutorDetail"),
@@ -1363,6 +1368,8 @@
       isPaused = false;
       isMuted = false;
       highlightsHidden = false;
+      browserTutor.clearAnnotations();
+      browserTutor.setHighlightsHidden(false);
       lastInstructionText = "";
       document.body.classList.remove("lesson-running");
       const muteBtn = document.getElementById("dockMuteBtn");
@@ -1414,6 +1421,7 @@
     });
     document.getElementById("dockHighlightsBtn").addEventListener("click", (e) => {
       highlightsHidden = !highlightsHidden;
+      browserTutor.setHighlightsHidden(highlightsHidden);
       e.target.textContent = highlightsHidden ? "Show highlights" : "Hide highlights";
       e.target.classList.toggle("active-toggle", highlightsHidden);
       appendChat("note", highlightsHidden ? "Highlights hidden in the browser tutor." : "Highlights enabled in the browser tutor.");

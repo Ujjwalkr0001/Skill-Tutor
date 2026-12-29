@@ -254,6 +254,37 @@ body.pip-body {
 }
 .screen-tutor-panel .tutor-controls button.is-active { border-color: #fbbf24; color: #b45309; background: rgba(251, 191, 36, .16); }
 .screen-tutor-panel .tutor-controls button.tutor-end { background: var(--tutor-btn-end); }
-.screen-tutor-panel .tutor-preview { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.screen-tutor-panel .tutor-preview-wrap {
+  position: relative;
+  width: 100%;
+  height: 0;
+  margin-top: 0;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, height 0.18s ease, margin-top 0.18s ease;
+}
+.screen-tutor-panel .tutor-preview-wrap.has-annotations {
+  height: 156px;
+  margin-top: 10px;
+  opacity: 1;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+}
+.screen-tutor-panel .tutor-preview {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.screen-tutor-panel .tutor-ann-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
 @keyframes tutor-spin { to { transform: rotate(360deg); } }
 @keyframes tutor-breathe { 50% { transform: scale(1.07); } }

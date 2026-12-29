@@ -1,9 +1,9 @@
 /* The browser version of the original floating, hands-free tutor. */
 class BrowserScreenTutor {
-  constructor({ panel, video, status, caption, detail, stepTitle, wave, micButton,
+  constructor({ panel, video, previewWrap, annCanvas, status, caption, detail, stepTitle, wave, micButton,
     pauseButton, stopSpeakingButton, nextButton, endButton, popButton,
     onTranscript, onAnswer, onAction, onMuteChange, onPauseChange, onStop }) {
-    Object.assign(this, { panel, video, status, caption, detail, stepTitle, wave,
+    Object.assign(this, { panel, video, previewWrap, annCanvas, status, caption, detail, stepTitle, wave,
       micButton, pauseButton, stopSpeakingButton, nextButton, endButton, popButton,
       onTranscript, onAnswer, onAction, onMuteChange, onPauseChange, onStop });
     this.panelHome = panel.parentNode;
@@ -38,7 +38,14 @@ class BrowserScreenTutor {
     this.pendingActionChange = false;
     this.actionTimer = null;
     this.actionInFlight = false;
+    this.prefetchInFlight = false;
+    this.highlightsHidden = false;
+    this.activeAnnotations = [];
     this.pendingStep = null;
+    if (this.previewWrap && typeof ResizeObserver !== "undefined") {
+      this._annResizeObserver = new ResizeObserver(() => this._drawAnnotations());
+      this._annResizeObserver.observe(this.previewWrap);
+    }
     this.popButton.hidden = !window.documentPictureInPicture;
     this.popButton.onclick = () => this.popOut();
     this.micButton.onclick = () => this.setMuted(!this.muted);
@@ -184,14 +191,17 @@ class BrowserScreenTutor {
       this.speechStartedAt = now;
       this.silenceAt = 0;
       this.startFrame = this.frame().catch(() => null);
-      // Warm prefetch cache event-driven while learner is speaking (zero polling!).
-      this.startFrame.then(frame => {
-        if (!frame || !this.sessionId) return;
-        const pfd = new FormData();
-        pfd.append("session_id", this.sessionId);
-        pfd.append("screenshot", frame, "prefetch.jpg");
-        fetch("/api/v1/demo/prefetch-screen", { method: "POST", body: pfd }).catch(() => {});
-      });
+      // Warm prefetch cache event-driven while learner is speaking (zero polling, no duplicate calls).
+      if (!this.prefetchInFlight) {
+        this.prefetchInFlight = true;
+        this.startFrame.then(frame => {
+          if (!frame || !this.sessionId) return;
+          const pfd = new FormData();
+          pfd.append("session_id", this.sessionId);
+          pfd.append("screenshot", frame, "prefetch.jpg");
+          return fetch("/api/v1/demo/prefetch-screen", { method: "POST", body: pfd });
+        }).catch(() => {}).finally(() => { this.prefetchInFlight = false; });
+      }
       const pieces = [];
       const recorder = new MediaRecorder(this.micStream);
       this.recorder = recorder;
@@ -525,6 +535,99 @@ class BrowserScreenTutor {
     }
   }
 
+  setHighlightsHidden(hidden) {
+    this.highlightsHidden = Boolean(hidden);
+    if (this.highlightsHidden) {
+      if (this.previewWrap) this.previewWrap.classList.remove("has-annotations");
+      this._clearCanvas();
+    } else if (this.activeAnnotations.length) {
+      if (this.previewWrap) this.previewWrap.classList.add("has-annotations");
+      this._drawAnnotations();
+    }
+  }
+
+  clearAnnotations() {
+    this.activeAnnotations = [];
+    if (this.previewWrap) this.previewWrap.classList.remove("has-annotations");
+    this._clearCanvas();
+  }
+
+  renderAnnotations(anns, clearExplicit = true) {
+    const valid = Array.isArray(anns)
+      ? anns.filter(a => a && a.normalized_box && Number.isFinite(a.normalized_box.nx1) && Number.isFinite(a.normalized_box.ny1) && Number.isFinite(a.normalized_box.nx2) && Number.isFinite(a.normalized_box.ny2) && a.normalized_box.nx2 > a.normalized_box.nx1 && a.normalized_box.ny2 > a.normalized_box.ny1)
+      : [];
+    if (!valid.length) {
+      if (clearExplicit) this.clearAnnotations();
+      return;
+    }
+    this.activeAnnotations = valid;
+    if (this.highlightsHidden) return;
+    if (this.previewWrap) this.previewWrap.classList.add("has-annotations");
+    this._drawAnnotations();
+  }
+
+  _clearCanvas() {
+    if (!this.annCanvas) return;
+    const ctx = this.annCanvas.getContext("2d");
+    if (ctx) ctx.clearRect(0, 0, this.annCanvas.width, this.annCanvas.height);
+  }
+
+  _drawAnnotations() {
+    if (!this.annCanvas || !this.video || !this.previewWrap) return;
+    if (this.highlightsHidden || !this.activeAnnotations.length) {
+      this._clearCanvas();
+      return;
+    }
+    const cw = this.previewWrap.clientWidth || 0;
+    const ch = this.previewWrap.clientHeight || 0;
+    if (!cw || !ch) return;
+    const dpr = Math.max(1, (this.popWindow?.devicePixelRatio || window.devicePixelRatio || 1));
+    this.annCanvas.width = Math.round(cw * dpr);
+    this.annCanvas.height = Math.round(ch * dpr);
+    const ctx = this.annCanvas.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cw, ch);
+
+    // Account for object-fit: contain aspect ratio and letterboxing.
+    const vw = this.video.videoWidth || cw;
+    const vh = this.video.videoHeight || ch;
+    const scale = Math.min(cw / vw, ch / vh);
+    const rw = vw * scale;
+    const rh = vh * scale;
+    const ox = (cw - rw) / 2;
+    const oy = (ch - rh) / 2;
+
+    for (const ann of this.activeAnnotations) {
+      const b = ann.normalized_box;
+      const x = ox + Math.max(0, Math.min(1, b.nx1)) * rw;
+      const y = oy + Math.max(0, Math.min(1, b.ny1)) * rh;
+      const w = Math.max(8, (Math.max(0, Math.min(1, b.nx2)) - Math.max(0, Math.min(1, b.nx1))) * rw);
+      const h = Math.max(8, (Math.max(0, Math.min(1, b.ny2)) - Math.max(0, Math.min(1, b.ny1))) * rh);
+      const style = ann.visual_style || {};
+      ctx.strokeStyle = style.stroke || "#38bdf8";
+      ctx.fillStyle = style.fill || "rgba(56, 189, 248, 0.20)";
+      ctx.lineWidth = Math.max(2, Number(style.strokeWidth) || 2.5);
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, y, w, h, 4);
+      else ctx.rect(x, y, w, h);
+      ctx.fill();
+      ctx.stroke();
+
+      const label = String(ann.badge_label || style.badgeLabel || "").trim().slice(0, 24);
+      if (label) {
+        ctx.font = "600 10px system-ui, -apple-system, sans-serif";
+        const tw = ctx.measureText(label).width + 8;
+        const lx = Math.max(2, Math.min(cw - tw - 2, x));
+        const ly = y >= 16 ? y - 15 : y + h + 2;
+        ctx.fillStyle = "#0ea5e9";
+        ctx.fillRect(lx, ly, tw, 13);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(label, lx + 4, ly + 10);
+      }
+    }
+  }
+
   playAudioBlobAsync(base64, mime, fallbackText, language, onPlaying) {
     return new Promise(resolve => {
       this.stopSpeaking();
@@ -612,6 +715,7 @@ class BrowserScreenTutor {
                   this.caption.textContent = ph.say_text;
                   this.onAnswer(ph.say_text);
                 }
+                this.renderAnnotations(ph.annotations || [], Boolean(ph.clear_annotations));
                 if (ph.audio_base64) {
                   const completed = await this.playAudioBlobAsync(
                     ph.audio_base64,
@@ -731,6 +835,7 @@ class BrowserScreenTutor {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.clearActionCheck();
+    this.clearAnnotations();
     if (this.activeStreamSeq > 0 && this.activeStreamTurnSeq > 0) {
       this.sendPlaybackAck(this.activeStreamTurnSeq, this.activeStreamSeq, "interrupted");
       this.activeStreamSeq = 0;

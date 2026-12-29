@@ -6,8 +6,11 @@ import asyncio
 import io
 import json
 import math
+import threading
 import time
 from typing import Any
+
+_OCR_THREAD_BUSY = threading.Lock()
 
 from PIL import Image
 
@@ -49,7 +52,17 @@ async def extract_word_boxes_fast(
         result = await winocr.recognize_pil(img, lang=lang)
     except Exception:
         # Cross-platform fallback for Linux/Render where Windows.Media.Ocr is unavailable.
-        return await asyncio.to_thread(_extract_word_boxes_rapidocr, image_bytes, t0)
+        # Prevent overlapping RapidOCR CPU threads when a prior call timed out.
+        if not _OCR_THREAD_BUSY.acquire(blocking=False):
+            return [], 0.0
+
+        def _run_guarded_ocr() -> tuple[list[dict[str, Any]], float]:
+            try:
+                return _extract_word_boxes_rapidocr(image_bytes, t0)
+            finally:
+                _OCR_THREAD_BUSY.release()
+
+        return await asyncio.to_thread(_run_guarded_ocr)
 
     boxes: list[dict[str, Any]] = []
     for line in result.lines:
