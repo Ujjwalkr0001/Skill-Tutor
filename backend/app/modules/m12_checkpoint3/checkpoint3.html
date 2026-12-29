@@ -1735,6 +1735,15 @@
           ? "You'll be asked to share your screen."
           : "You'll be asked to turn on your camera and microphone.";
         if (tm.mode === "SCREEN_INTERACTIVE") {
+          const existingLinks = document.getElementById("helperOptionalLinks");
+          if (existingLinks) existingLinks.remove();
+          const linksEl = document.createElement("span");
+          linksEl.id = "helperOptionalLinks";
+          linksEl.style.cssText = "display:inline-flex;gap:10px;margin-left:10px;font-size:12px;";
+          linksEl.innerHTML =
+            `<a href="hunarverse://launch?mode=annotation-only" style="color:var(--crimson);text-decoration:underline;">Launch desktop helper</a>` +
+            `<a href="https://github.com/Ujjwalkr0001/Skill-Tutor/releases/latest" target="_blank" rel="noopener" style="color:var(--muted);text-decoration:underline;">Download helper</a>`;
+          hint.parentNode?.appendChild(linksEl);
           const hCtrl = new AbortController();
           const hTimer = setTimeout(() => hCtrl.abort(), 600);
           fetch("http://127.0.0.1:47831/health", { signal: hCtrl.signal })
@@ -1742,6 +1751,7 @@
             .then(d => {
               if (d?.ok) {
                 hint.textContent = "Choose Entire Screen to enable direct on-screen annotations.";
+                linksEl.remove();
               }
             })
             .catch(() => {})

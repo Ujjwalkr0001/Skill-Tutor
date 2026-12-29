@@ -1,12 +1,62 @@
 {
   "name": "hunarverse-desktop-companion",
   "version": "0.1.0",
-  "description": "Always-on-top floating AI tutor overlay for HunarVerse AI (Module 7.6)",
+  "description": "HunarVerse AI native desktop annotation helper and standalone companion",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "start:annotation-only": "electron . --annotation-only",
+    "dist:win": "electron-builder --win nsis --publish never"
   },
   "devDependencies": {
-    "electron": "^45.8.2"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "ai.hunarverse.annotation-helper",
+    "productName": "HunarVerse Annotation Helper",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "api-config.js",
+      "geometry.js",
+      "annotation-overlay.html",
+      "annotation-overlay.js",
+      "overlay.html",
+      "overlay.css",
+      "overlay.js",
+      "foreground-window.ps1",
+      "package.json"
+    ],
+    "protocols": [
+      {
+        "name": "HunarVerse Annotation Helper",
+        "schemes": [
+          "hunarverse"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Ujjwalkr0001",
+        "repo": "Skill-Tutor"
+      }
+    ]
   }
 }

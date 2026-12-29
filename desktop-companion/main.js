@@ -13,8 +13,30 @@ const { spawn } = require("child_process");
 const readline = require("readline");
 const { getApiBaseUrl } = require("./api-config");
 
+const PROTOCOL_SCHEME = "hunarverse";
+
+function parseProtocolLaunchArg(argv = []) {
+  for (const arg of argv) {
+    if (typeof arg !== "string" || !arg.toLowerCase().startsWith(`${PROTOCOL_SCHEME}://`)) continue;
+    try {
+      const parsed = new URL(arg);
+      if (parsed.protocol !== `${PROTOCOL_SCHEME}:`) continue;
+      if (parsed.hostname === "launch") {
+        const mode = (parsed.searchParams.get("mode") || "annotation-only").toLowerCase();
+        return { matched: true, annotationOnly: mode === "annotation-only" };
+      }
+    } catch {
+      return { matched: false, annotationOnly: false };
+    }
+  }
+  return { matched: false, annotationOnly: false };
+}
+
+const _coldProto = parseProtocolLaunchArg(process.argv);
 const ANNOTATION_ONLY =
-  process.env.HUNARVERSE_ANNOTATION_ONLY === "1" || process.argv.includes("--annotation-only");
+  process.env.HUNARVERSE_ANNOTATION_ONLY === "1" ||
+  process.argv.includes("--annotation-only") ||
+  (_coldProto.matched && _coldProto.annotationOnly);
 const BRIDGE_PORT = Number(process.env.HV_BRIDGE_PORT || 47831);
 const ALLOWED_ORIGINS = new Set([
   "http://127.0.0.1:8000",
@@ -471,7 +493,13 @@ if (!gotLock) {
 // Allow hands-free auto-speak on lesson bind & voice turns without requiring a click inside Electron
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 
-app.on("second-instance", () => {
+app.on("second-instance", (_event, commandLine) => {
+  const proto = parseProtocolLaunchArg(commandLine);
+  if (ANNOTATION_ONLY || (proto.matched && proto.annotationOnly)) {
+    if (!annotationWindow || annotationWindow.isDestroyed()) createAnnotationWindow();
+    if (!bridgeServer) startAnnotationBridge();
+    return;
+  }
   if (!overlayWindow || overlayWindow.isDestroyed()) createOverlayWindow();
   if (overlayWindow.isMinimized()) overlayWindow.restore();
   overlayWindow.setAlwaysOnTop(true, "screen-saver");
@@ -512,6 +540,11 @@ ipcMain.handle("window:quit", () => {
 });
 
 app.whenReady().then(() => {
+  if (process.defaultApp && process.argv.length >= 2) {
+    app.setAsDefaultProtocolClient(PROTOCOL_SCHEME, process.execPath, [path.resolve(process.argv[1])]);
+  } else {
+    app.setAsDefaultProtocolClient(PROTOCOL_SCHEME);
+  }
   createAnnotationWindow();
   startAnnotationBridge();
   if (!ANNOTATION_ONLY) {
