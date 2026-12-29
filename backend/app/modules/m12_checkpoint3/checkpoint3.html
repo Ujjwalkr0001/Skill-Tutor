@@ -540,6 +540,11 @@
     svg#graphSvg { width: 100%; height: 240px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
     .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
     .hidden { display: none !important; }
+    .screen-tutor-panel { position:fixed; right:18px; bottom:82px; width:min(340px, calc(100vw - 36px)); z-index:1000; background:#fff; border:1px solid #d6ccc8; border-radius:16px; box-shadow:0 12px 36px #0003; padding:14px; }
+    .screen-tutor-panel[hidden] { display:none; }
+    .screen-tutor-panel video { width:100%; max-height:145px; object-fit:contain; background:#171212; border-radius:9px; margin:8px 0; }
+    .screen-tutor-panel .row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .screen-tutor-panel p { margin:7px 0; }
   </style>
 </head>
 <body>
@@ -655,7 +660,6 @@
           <div class="row">
             <button id="launchTutorBtn" class="btn-dark-pill" type="button">Start Learning Session</button>
             <span id="launchHint" class="muted"></span>
-            <pre id="desktopLaunchCommand" style="display:none; white-space:pre-wrap; overflow-wrap:anywhere"></pre>
           </div>
         </div>
 
@@ -693,6 +697,15 @@
     </section>
   </div>
 
+  <aside id="screenTutorPanel" class="screen-tutor-panel" aria-label="Screen learning tutor" hidden>
+    <div class="row" style="justify-content:space-between;"><strong>Screen learning tutor</strong><button id="screenTutorStop" type="button" class="btn-white-pill">Stop sharing</button></div>
+    <video id="screenTutorPreview" autoplay muted playsinline aria-label="Shared screen preview"></video>
+    <p id="screenTutorStatus" role="status" class="muted">Connecting...</p>
+    <p id="screenTutorCaption"></p>
+    <button id="screenTutorMic" type="button" class="btn-dark-pill">Ask by voice</button>
+    <button id="screenTutorPop" type="button" class="btn-white-pill">Keep tutor on top</button>
+  </aside>
+
   <!-- Floating Bottom Control Dock -->
   <div class="dock-wrap">
     <div class="dock">
@@ -703,6 +716,7 @@
     </div>
   </div>
 
+  <script src="/checkpoint3/browser-screen-tutor.js"></script>
   <script>
     const goalInput = document.getElementById("goalInput");
     const langSelect = document.getElementById("langSelect");
@@ -726,6 +740,19 @@
     let isMuted = false;
     let highlightsHidden = false;
     let lastInstructionText = "";
+    let lessonStarting = false;
+    const browserTutor = new BrowserScreenTutor({
+      panel: document.getElementById("screenTutorPanel"),
+      video: document.getElementById("screenTutorPreview"),
+      status: document.getElementById("screenTutorStatus"),
+      caption: document.getElementById("screenTutorCaption"),
+      micButton: document.getElementById("screenTutorMic"),
+      popButton: document.getElementById("screenTutorPop"),
+      onTranscript: text => appendChat("user", text),
+      onAnswer: text => { appendChat("tutor", text); consoleInstruction.textContent = text; },
+      onStop: () => { if (activeSessionId) sendSessAction("stop"); },
+    });
+    document.getElementById("screenTutorStop").onclick = () => browserTutor.stop();
 
     function setConsoleState(label, mode = "") {
       statusPill.textContent = label;
@@ -847,6 +874,7 @@
     document.getElementById("checkStepBtn").addEventListener("click", () => sendSessAction("check"));
     document.getElementById("skipStepBtn").addEventListener("click", () => sendSessAction("done"));
     document.getElementById("endSessionTopBtn").addEventListener("click", () => {
+      browserTutor.stop(false);
       sendSessAction("stop");
       if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
       setConsoleState("ENDED", "paused");
@@ -854,25 +882,27 @@
 
     document.getElementById("dockMuteBtn").addEventListener("click", (e) => {
       isMuted = !isMuted;
+      browserTutor.micButton.disabled = isMuted;
       e.target.textContent = isMuted ? "Unmute mic" : "Mute mic";
       e.target.classList.toggle("active-toggle", isMuted);
-      appendChat("note", isMuted ? "Mic muted in console (use Electron overlay to mute live VAD mic)." : "Console mic unmuted.");
+      appendChat("note", isMuted ? "Microphone questions paused." : "Microphone questions enabled.");
     });
     document.getElementById("dockHighlightsBtn").addEventListener("click", (e) => {
       highlightsHidden = !highlightsHidden;
       e.target.textContent = highlightsHidden ? "Show highlights" : "Hide highlights";
       e.target.classList.toggle("active-toggle", highlightsHidden);
-      appendChat("note", highlightsHidden ? "Highlights toggle noted (use floating overlay button to clear live desktop boxes)." : "Highlights enabled.");
+      appendChat("note", highlightsHidden ? "Highlights hidden in the browser tutor." : "Highlights enabled in the browser tutor.");
     });
     document.getElementById("dockPauseBtn").addEventListener("click", (e) => {
       isPaused = !isPaused;
+      browserTutor.paused = isPaused;
       e.target.textContent = isPaused ? "Resume lesson" : "Pause lesson";
       e.target.classList.toggle("active-toggle", isPaused);
       sendSessAction(isPaused ? "pause" : "resume");
     });
     document.getElementById("dockStopBtn").addEventListener("click", () => {
-      appendChat("note", "Use Stop speaking in the floating overlay to immediately interrupt live audio playback.");
-      sendSessAction("repeat");
+      if (browserTutor.audio) browserTutor.audio.pause();
+      appendChat("note", "Tutor audio stopped.");
     });
 
     document.getElementById("tutorWrongLink").addEventListener("click", () => {
@@ -952,6 +982,7 @@
     document.getElementById("sessPauseBtn").onclick = () => sendSessAction("pause");
     document.getElementById("sessResumeBtn").onclick = () => sendSessAction("resume");
     document.getElementById("sessStopBtn").onclick = () => {
+      browserTutor.stop(false);
       sendSessAction("stop");
       if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
     };
@@ -1002,8 +1033,8 @@
 
         window.__cp3Data = data;
         renderStepsFromCurriculum(data.curriculum);
-        setConsoleState("STARTING", "thinking");
-        consoleInstruction.textContent = `Plan ready (${c.modules} modules, ${c.lessons} lessons). Launching floating tutor...`;
+        setConsoleState("READY", "");
+        consoleInstruction.textContent = `Plan ready (${c.modules} modules, ${c.lessons} lessons). Choose a lesson to start.`;
 
         const tm = data.teaching_mode;
         document.getElementById("tutorInfo").innerHTML =
@@ -1014,16 +1045,24 @@
 
         const btn = document.getElementById("launchTutorBtn");
         const hint = document.getElementById("launchHint");
-        const desktopCommand = document.getElementById("desktopLaunchCommand");
         btn.textContent = tm.button_label;
         hint.textContent = tm.mode === "SCREEN_INTERACTIVE"
-          ? "Creates a session for the desktop companion on your device"
+          ? "Click to share your screen and start learning here. No installation needed."
           : "Compiles first lesson context, creates session, and opens live camera tutor";
 
         window.__startLesson = async (lessonId) => {
-          hint.textContent = "Compiling lesson context & creating teaching session...";
-          setConsoleState("STARTING", "thinking");
+          if (lessonStarting) return;
+          lessonStarting = true;
+          btn.disabled = true;
+          let screenStream = null;
           try {
+            if (tm.mode === "SCREEN_INTERACTIVE") {
+              if (!navigator.mediaDevices?.getDisplayMedia) throw new Error("Screen sharing needs a supported browser over HTTPS.");
+              // Request capture directly within the click before any network await.
+              screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+            }
+            hint.textContent = "Compiling lesson context & creating teaching session...";
+            setConsoleState("STARTING", "thinking");
             const sr = await fetch("/api/v1/cp3/lessons/start", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -1038,22 +1077,23 @@
             });
             const sdata = await sr.json();
             if (!sr.ok) throw new Error(sdata.detail || "Failed to start lesson");
-            renderSessionProgress(sdata.session);
-
-            if (sdata.desktop_binding) {
+            if (screenStream) {
               const binding = sdata.desktop_binding;
-              desktopCommand.textContent =
-                `On this computer, open PowerShell in the project folder and run:\n` +
-                `Set-Location desktop-companion\n` +
-                `$env:HUNARVERSE_API_BASE_URL='${window.location.origin}'\n` +
-                `$env:HUNARVERSE_SESSION_ID='${binding.session_id}'\n` +
-                `$env:HUNARVERSE_BIND_TOKEN='${binding.binding_token}'\n` +
-                `$env:ELECTRON_RUN_AS_NODE=$null\n` +
-                `npm start`;
-              desktopCommand.style.display = "block";
-              hint.textContent = "Start the desktop companion on your device within 15 minutes to connect this lesson.";
+              if (!binding?.binding_token) throw new Error("Screen session binding was not returned.");
+              const bindResponse = await fetch(`/api/v1/cp3/sessions/${sdata.session.session_id}/bind`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ binding_token: binding.binding_token, companion_kind: "browser" }),
+              });
+              if (!bindResponse.ok) throw new Error(`Could not connect screen tutor (${bindResponse.status}).`);
+              const ackResponse = await fetch(`/api/v1/cp3/sessions/${sdata.session.session_id}/ack`, { method: "POST" });
+              if (!ackResponse.ok) throw new Error(`Could not start screen tutor (${ackResponse.status}).`);
+              renderSessionProgress(await ackResponse.json());
+              browserTutor.start(screenStream, sdata.session.session_id);
+              screenStream = null;
+              hint.textContent = "Screen tutor is active. Keep this browser tab open while learning.";
             } else if (sdata.launch_url) {
-              desktopCommand.style.display = "none";
+              renderSessionProgress(sdata.session);
               hint.textContent = `Session ${activeSessionId} active — opening camera/voice tutor...`;
               window.open(sdata.launch_url, "_blank");
             }
@@ -1067,14 +1107,16 @@
                 renderSessionProgress(snap);
                 if (snap.context_acknowledged) {
                   hint.textContent = `Active: ${snap.connection_stage} (${snap.session_id})`;
-                  desktopCommand.textContent = "";
-                  desktopCommand.style.display = "none";
                 }
               }
             }, 2500);
           } catch (e) {
+            if (screenStream) screenStream.getTracks().forEach(track => track.stop());
             hint.textContent = "Start lesson error: " + e.message;
             setConsoleState("ERROR", "error");
+          } finally {
+            lessonStarting = false;
+            btn.disabled = false;
           }
         };
 
@@ -1112,12 +1154,7 @@
         ).join("");
 
         resultsWrap.classList.remove("hidden");
-        const _autoFirst = (data.curriculum.modules || []).flatMap(m => m.lessons || [])[0];
-        if (_autoFirst && window.__startLesson) {
-          await window.__startLesson(_autoFirst.lesson_id);
-        } else {
-          setConsoleState("READY", "");
-        }
+        setConsoleState("READY", "");
       } catch (err) {
         prepStatus.textContent = "Error: " + err.message;
         consoleInstruction.textContent = "Preparation error: " + err.message;

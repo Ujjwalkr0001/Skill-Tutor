@@ -59,6 +59,7 @@ from backend.app.modules.m12_checkpoint3.prep_cache import (  # noqa: E402
 router = APIRouter(tags=["Checkpoint 3 - Unified Autonomous Platform"])
 
 _HTML_PATH = Path(__file__).with_name("checkpoint3.html")
+_BROWSER_TUTOR_JS = Path(__file__).with_name("browser_screen_tutor.js")
 _VIDEO_CACHE = _REPO_ROOT / "data" / "video_cache"
 _PREP_CACHE_DIR = _REPO_ROOT / "data" / "cp3_cache"
 _PREP_CACHE = SkillPrepCache(_PREP_CACHE_DIR)
@@ -116,19 +117,19 @@ def _select_teaching_mode(
             "button_label": "Start Screen Learning",
             "launch_url": None,
             "launch_endpoint": None,
-            "capture_sources": ["Desktop Screen", "Microphone"],
+            "capture_sources": ["Browser Screen Share", "Microphone"],
             "capabilities": [
-                "Gemma 4 Screen Understanding",
-                "WinOCR",
-                "box_snapper",
+                "Browser Screen Capture",
+                "Server-side RapidOCR",
+                "Live Step Verification",
                 "Saaras v4",
-                "Bulbul v4 WS",
+                "Bulbul voice guidance",
             ],
             "readiness": (
                 "READY_FOR_VERIFIED_TEACHING" if has_evidence else "INSUFFICIENT_EVIDENCE"
             ),
             "reason": (
-                "Digital/desktop workflow detected; Electron overlay + WinOCR + Gemma 4 selected."
+                "Digital workflow detected; browser screen sharing and hosted tutoring selected."
             ),
         }
     if re.search(audio_pat, text):
@@ -183,6 +184,14 @@ async def serve_checkpoint3_ui() -> HTMLResponse:
     if not _HTML_PATH.exists():
         raise HTTPException(status_code=404, detail="checkpoint3.html not found")
     return HTMLResponse(_HTML_PATH.read_text(encoding="utf-8"))
+
+
+@router.get("/checkpoint3/browser-screen-tutor.js")
+async def serve_browser_screen_tutor() -> FileResponse:
+    """Serve the browser screen-share client on the same origin as the dashboard."""
+    if not _BROWSER_TUTOR_JS.exists():
+        raise HTTPException(status_code=404, detail="browser screen tutor script not found")
+    return FileResponse(_BROWSER_TUTOR_JS, media_type="application/javascript")
 
 
 @router.get("/api/v1/cp3/frame/{video_id}/{filename}")
@@ -250,7 +259,7 @@ async def launch_electron_companion(
     """A hosted API cannot launch a desktop app on the requesting device."""
     raise HTTPException(
         status_code=409,
-        detail="Run the desktop companion on the learner's device using the session binding shown in the web UI.",
+        detail="Use /checkpoint3 for browser screen learning. A hosted API cannot launch a native app on the learner's device.",
     )
 
 
