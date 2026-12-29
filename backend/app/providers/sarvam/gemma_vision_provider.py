@@ -276,6 +276,101 @@ class SarvamGemmaVisionProvider:
             timeout_seconds=self._config.gemma_timeout_seconds,
         )
 
+    async def locate_target_box_direct(
+        self,
+        image_bytes: bytes,
+        user_question: str,
+        tutor_reply: str = "",
+        timeout_seconds: float = 8.0,
+    ) -> tuple[str | None, list[float] | None, float]:
+        """
+        Input:
+            image_bytes (bytes):
+                Latest screenshot bytes.
+            user_question (str):
+                What the learner just asked or said.
+            tutor_reply (str):
+                The tutor's planned reply mentioning the UI element to show.
+            timeout_seconds (float):
+                Hard HTTP timeout for the GPU grounding call.
+
+        Processing:
+            1. Encode a compact JPEG and ask `gemma4` on Sarvam GPU for ONLY:
+               `LABEL: <visible element label or NONE>`
+               `BOX: x1,y1,x2,y2` in integer `0..1000` normalized coordinates.
+            2. Validate coordinate bounds and reject full-screen degenerate boxes.
+
+        Output:
+            tuple[str | None, list[float] | None, float]:
+                `(label, [nx1, ny1, nx2, ny2], latency_ms)`.
+        """
+        await self.initialize()
+        assert self._client is not None
+        api_key = self._api_key()
+        jpeg_bytes, mime = optimize_frame_for_gemma(
+            image_bytes,
+            max_width=min(self._config.gemma_max_image_width, 1024),
+            jpeg_quality=self._config.gemma_jpeg_quality,
+        )
+        encoded = base64.b64encode(jpeg_bytes).decode("ascii")
+        prompt = (
+            "You are a precise UI element grounder. Look closely at the screenshot.\n"
+            "Given the learner's question and tutor's reply, find the SINGLE most relevant "
+            "visible button, tab, icon, input field, or menu item to highlight.\n"
+            "Reply with EXACTLY 2 lines and nothing else:\n"
+            "LABEL: <exact short visible text or NONE>\n"
+            "BOX: x1,y1,x2,y2\n"
+            "Rules:\n"
+            "- Coordinates are integers in 0..1000 (x1,y1 top-left; x2,y2 bottom-right).\n"
+            "- Keep the box TIGHT around the exact UI element, not the whole window.\n"
+            "- If the requested element is NOT visible on this screenshot, reply:\n"
+            "LABEL: NONE\nBOX: NONE\n"
+            f"Learner: {user_question[:240]}\n"
+            f"Tutor: {tutor_reply[:320]}"
+        )
+        payload = {
+            "model": self._config.sarvam_vision_model,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": f"data:{mime};base64,{encoded}"},
+                        },
+                    ],
+                }
+            ],
+            "temperature": 0.0,
+            "max_tokens": 50,
+        }
+        t0 = time.perf_counter()
+        resp = await self._client.post(
+            "/chat/completions",
+            headers={"api-subscription-key": api_key, "Content-Type": "application/json"},
+            json=payload,
+            timeout=timeout_seconds,
+        )
+        latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+        if resp.status_code != 200:
+            raise ProviderError(
+                message=f"Sarvam Gemma 4 locator returned HTTP {resp.status_code}: {resp.text[:200]}"
+            )
+        data = resp.json()
+        content = str(data.get("choices", [{}])[0].get("message", {}).get("content", ""))
+        self.last_raw_content = content
+        _spoken, label, norm_box = parse_two_line_box_response(content)
+        if norm_box is not None:
+            w = norm_box[2] - norm_box[0]
+            h = norm_box[3] - norm_box[1]
+            # Reject degenerate tiny or near-full-screen boxes.
+            if w <= 0.005 or h <= 0.005 or (w * h) > 0.70:
+                norm_box = None
+        if not norm_box or not label or label.upper() == "NONE":
+            return None, None, latency_ms
+        return label, norm_box, latency_ms
+
     async def ask_plain_two_line(
         self,
         image_bytes: bytes,

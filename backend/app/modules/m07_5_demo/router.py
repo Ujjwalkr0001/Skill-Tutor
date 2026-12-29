@@ -2894,18 +2894,28 @@ async def ask_tutor_live_parallel(
                 snapshot = "No current visual evidence."
                 fresh_map, fresh_text = {}, ""
                 if latest_bytes:
+                    import os as _os
+
+                    _low_mem = _os.getenv("LOW_MEMORY_MODE", "").lower() == "true"
                     gemma = SarvamGemmaVisionProvider(settings=settings)
                     try:
-                        perception, ocr = await asyncio.gather(
-                            gemma.prefetch_screen_snapshot(latest_bytes),
-                            extract_word_boxes_fast(latest_bytes),
-                            return_exceptions=True,
-                        )
-                        if isinstance(perception, tuple):
-                            snapshot = perception[0]
-                        if isinstance(ocr, tuple):
-                            boxes = filter_overlay_boxes(ocr[0], overlay_regions)
-                            fresh_map, fresh_text = build_indexed_word_boxes(boxes, max_items=220)
+                        if _low_mem:
+                            # On Render free tier (0.1 CPU), RapidOCR takes 5-35s and blocks the turn.
+                            # Use Sarvam GPU Gemma 4 snapshot here and GPU box grounding right after LLM.
+                            perception = await gemma.prefetch_screen_snapshot(latest_bytes)
+                            if isinstance(perception, tuple):
+                                snapshot = perception[0]
+                        else:
+                            perception, ocr = await asyncio.gather(
+                                gemma.prefetch_screen_snapshot(latest_bytes),
+                                extract_word_boxes_fast(latest_bytes),
+                                return_exceptions=True,
+                            )
+                            if isinstance(perception, tuple):
+                                snapshot = perception[0]
+                            if isinstance(ocr, tuple):
+                                boxes = filter_overlay_boxes(ocr[0], overlay_regions)
+                                fresh_map, fresh_text = build_indexed_word_boxes(boxes, max_items=220)
                     finally:
                         await gemma.close()
                 if snapshot.strip():
@@ -3151,7 +3161,52 @@ async def ask_tutor_live_parallel(
 
     llm_ms = vision_ms
 
-    # Step 3: Build ALL OCR-only annotations simultaneously (ZERO LLM coords!)
+    # Fast Sarvam GPU box grounding when local OCR produced no boxes (e.g. Render free tier).
+    if not selected_boxes and latest_bytes and answer:
+        import os as _os
+        import re as _re_loc
+
+        _low_mem_box = _os.getenv("LOW_MEMORY_MODE", "").lower() == "true"
+        _asks_locate = bool(
+            _re_loc.search(
+                r"(?i)(kaha|kahan|where|show|dikha|highlight|annotate|point|click|tab|button|icon|menu|कहाँ|कहा|दिखा|बताओ)",
+                f"{transcript} {answer}",
+            )
+        )
+        if _low_mem_box and _asks_locate:
+            _gemma_loc = SarvamGemmaVisionProvider(settings=settings)
+            try:
+                _loc_label, _loc_box, _loc_ms = await _gemma_loc.locate_target_box_direct(
+                    image_bytes=latest_bytes,
+                    user_question=transcript,
+                    tutor_reply=answer,
+                    timeout_seconds=8.0,
+                )
+                box_ms = round(box_ms + _loc_ms, 2)
+                if _loc_box is not None and _loc_label:
+                    selected_boxes = [
+                        {"id": "GEMMA_1", "label": _loc_label, "bbox": _loc_box}
+                    ]
+                    snap_status = "GEMMA_GPU_DIRECT"
+                    print(
+                        f"[{_ts()}] [GEMMA GPU BOX] label={_loc_label!r} "
+                        f"box={_loc_box} ms={_loc_ms}",
+                        flush=True,
+                    )
+                else:
+                    print(
+                        f"[{_ts()}] [GEMMA GPU BOX] label=NONE ms={_loc_ms}",
+                        flush=True,
+                    )
+            except Exception as _loc_exc:
+                print(
+                    f"[{_ts()}] [GEMMA GPU BOX ERROR] {type(_loc_exc).__name__}: {_loc_exc}",
+                    flush=True,
+                )
+            finally:
+                await _gemma_loc.close()
+
+    # Step 3: Build validated annotations (exact OCR or Gemma 4 GPU direct grounding)
     annotations: list[dict[str, object]] = []
     for item in selected_boxes:
         bbox = item["bbox"]
