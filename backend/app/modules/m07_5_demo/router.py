@@ -2005,8 +2005,18 @@ async def ask_live_tutor_stream(
                     else f"stt_detected={det_lang} (prob={det_prob})\n\n"
                 )
                 + f"Snapshot:\n{pf_snapshot}\n\n"
-                f"Screen elements (row-wise, left-to-right):\n{id_text}\n\n"
-                f"Learner utterance: {transcript}"
+                f"Screen elements (row-wise, left-to-right):\n"
+                + (
+                    id_text
+                    if id_text.strip()
+                    else (
+                        "(OCR element list unavailable; the live screenshot and Gemma snapshot above "
+                        "ARE your live view of the screen — answer directly from them and never claim you cannot see the screen.)"
+                        if latest_bytes
+                        else "(No screen frame captured.)"
+                    )
+                )
+                + f"\n\nLearner utterance: {transcript}"
             )
 
             from backend.app.modules.m07_8_live_conversation.sarvam_streaming import (
@@ -3121,8 +3131,18 @@ async def ask_tutor_live_parallel(
                     else f"stt_detected={det_lang} (prob={det_prob})\n\n"
                 )
                 + f"Snapshot:\n{pf_snapshot}\n\n"
-                f"Screen elements (row-wise, left-to-right):\n{id_text}\n\n"
-                f"Learner utterance: {transcript}"
+                f"Screen elements (row-wise, left-to-right):\n"
+                + (
+                    id_text
+                    if id_text.strip()
+                    else (
+                        "(OCR element list unavailable; the live screenshot and Gemma snapshot above "
+                        "ARE your live view of the screen — answer directly from them and never claim you cannot see the screen.)"
+                        if latest_bytes
+                        else "(No screen frame captured.)"
+                    )
+                )
+                + f"\n\nLearner utterance: {transcript}"
             )
             flight.record(session_id, client_turn_id, "llm_request", model=settings.sarvam_text_model, system_prompt=sys_prompt, user_prompt=fallback_user_prompt, streaming=False)
             raw_fast, fast_ms = await generate_sarvam_reasoning_response(
