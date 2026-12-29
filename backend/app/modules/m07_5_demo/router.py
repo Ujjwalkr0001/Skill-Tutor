@@ -1981,7 +1981,8 @@ async def ask_live_tutor_stream(
             _last_ann_meta = _LAST_ANNOTATED_TARGET.get(session_id) or {}
             _frame_status_line = (
                 f"Live screen frame: AVAILABLE (hash={_cur_turn_frame_hash}). "
-                "Do NOT claim you cannot see the screen when this frame is available.\n"
+                "On-screen highlighting: ENABLED. Never claim you cannot see, mark, or highlight the screen; "
+                "name the exact visible UI element naturally when guiding.\n"
                 + (
                     f"Last annotated target: '{_last_ann_meta.get('label')}' "
                     f"(same_frame={_last_ann_meta.get('frame_hash') == _cur_turn_frame_hash}).\n"
