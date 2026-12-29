@@ -72,8 +72,30 @@ class RetrievedGroundingBundle(BaseModel):
     limitations: list[str] = Field(default_factory=list)
 
 
+_MAX_RETRIEVAL_CACHE_ENTRIES = 64
 _OBJECTIVE_CACHE: dict[str, RetrievedGroundingBundle] = {}
 _QUERY_CACHE: dict[str, RetrievedGroundingBundle] = {}
+
+
+def _bound_retrieval_cache(
+    cache: dict[str, RetrievedGroundingBundle],
+    max_entries: int = _MAX_RETRIEVAL_CACHE_ENTRIES,
+) -> None:
+    """
+    Input:
+        cache (dict[str, RetrievedGroundingBundle]): Target retrieval cache dictionary.
+        max_entries (int): Maximum number of entries allowed in `cache`.
+    Processing:
+        Evict the oldest inserted entries (FIFO) until `len(cache) <= max_entries`.
+    Output:
+        None.
+    Edge Cases Considered:
+        - Safe if `max_entries <= 0` or `cache` is already within bounds.
+    """
+    limit = max(0, max_entries)
+    while len(cache) > limit:
+        oldest_key = next(iter(cache))
+        cache.pop(oldest_key, None)
 _STATS: dict[str, int] = {"hits": 0, "misses": 0, "remote_queries": 0, "fallbacks": 0}
 _SHARED_EMB_PROVIDER: Any | None = None
 _SHARED_NEON_STORE: Any | None = None
@@ -768,4 +790,6 @@ async def retrieve_live_context(
     )
     _QUERY_CACHE[q_sig] = bundle
     _OBJECTIVE_CACHE[obj_key] = bundle
+    _bound_retrieval_cache(_QUERY_CACHE)
+    _bound_retrieval_cache(_OBJECTIVE_CACHE)
     return bundle

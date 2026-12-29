@@ -131,3 +131,92 @@ def test_validate_grounding_box_contract_for_gpu_direct() -> None:
     # NONE source is rejected.
     assert validate_grounding_box([0.1, 0.2, 0.3, 0.4], "NONE", label="Insert") != "GROUNDED"
 
+
+def test_prune_live_caches_enforces_cap_and_ttl() -> None:
+    import time
+    from backend.app.modules.m07_5_demo import router as demo_router
+
+    demo_router._PREFETCH_CACHE.clear()
+    demo_router._PREFETCH_LUMA.clear()
+    demo_router._LAST_ANNOTATED_TARGET.clear()
+    demo_router._PLAYBACK_ACKS.clear()
+
+    # Expired entry is evicted along with matching luma.
+    old_ts = time.monotonic() - (demo_router._PREFETCH_EVICT_AGE_S + 10.0)
+    demo_router._PREFETCH_CACHE["expired_s"] = (old_ts, "h0", "", {}, "")
+    demo_router._PREFETCH_LUMA["expired_s"] = [0.0]
+
+    # Insert more than cap.
+    cap = demo_router._MAX_LIVE_CACHE_ENTRIES
+    now_ts = time.monotonic()
+    for i in range(cap + 10):
+        sid = f"s_{i}"
+        demo_router._PREFETCH_CACHE[sid] = (now_ts, f"h{i}", "", {}, "")
+        demo_router._PREFETCH_LUMA[sid] = [float(i)]
+        demo_router._LAST_ANNOTATED_TARGET[sid] = {"label": f"L{i}", "frame_hash": f"h{i}", "anns": []}
+        demo_router._PLAYBACK_ACKS[sid] = {"turn_id": "1", "seq": i, "status": "playback_completed"}
+
+    demo_router._prune_live_caches()
+
+    assert "expired_s" not in demo_router._PREFETCH_CACHE
+    assert "expired_s" not in demo_router._PREFETCH_LUMA
+    assert len(demo_router._PREFETCH_CACHE) == cap
+    assert len(demo_router._PREFETCH_LUMA) == cap
+    assert len(demo_router._LAST_ANNOTATED_TARGET) == cap
+    assert len(demo_router._PLAYBACK_ACKS) == cap
+    # Oldest entries evicted; newest retained.
+    assert "s_0" not in demo_router._PREFETCH_CACHE
+    assert f"s_{cap + 9}" in demo_router._PREFETCH_CACHE
+
+    # Clean up test entries.
+    demo_router._PREFETCH_CACHE.clear()
+    demo_router._PREFETCH_LUMA.clear()
+    demo_router._LAST_ANNOTATED_TARGET.clear()
+    demo_router._PLAYBACK_ACKS.clear()
+
+
+def test_cleanup_live_session_state_removes_only_target_session() -> None:
+    import time
+    from backend.app.modules.m07_5_demo import router as demo_router
+
+    demo_router._PREFETCH_CACHE.clear()
+    demo_router._PREFETCH_LUMA.clear()
+    demo_router._LAST_ANNOTATED_TARGET.clear()
+    demo_router._PLAYBACK_ACKS.clear()
+
+    now_ts = time.monotonic()
+    for sid in ("stop_me", "keep_me"):
+        demo_router._PREFETCH_CACHE[sid] = (now_ts, "h", "snap", {}, "")
+        demo_router._PREFETCH_LUMA[sid] = [0.5]
+        demo_router._LAST_ANNOTATED_TARGET[sid] = {"label": "Text", "frame_hash": "h", "anns": []}
+        demo_router._PLAYBACK_ACKS[sid] = {"turn_id": "1", "seq": 1, "status": "playback_completed"}
+        demo_router._STT_WS_SESSIONS.add(sid)
+
+    demo_router.cleanup_live_session_state("stop_me")
+
+    assert "stop_me" not in demo_router._PREFETCH_CACHE
+    assert "stop_me" not in demo_router._PREFETCH_LUMA
+    assert "stop_me" not in demo_router._LAST_ANNOTATED_TARGET
+    assert "stop_me" not in demo_router._PLAYBACK_ACKS
+    assert "stop_me" not in demo_router._STT_WS_SESSIONS
+    assert "keep_me" in demo_router._PREFETCH_CACHE
+    assert "keep_me" in demo_router._LAST_ANNOTATED_TARGET
+    assert "keep_me" in demo_router._STT_WS_SESSIONS
+
+    demo_router.cleanup_live_session_state("keep_me")
+
+
+def test_bound_retrieval_cache_enforces_fifo_cap() -> None:
+    from backend.app.modules.m12_checkpoint3 import live_retrieval
+
+    cache: dict[str, object] = {}
+    cap = live_retrieval._MAX_RETRIEVAL_CACHE_ENTRIES
+    for i in range(cap + 15):
+        cache[f"k_{i}"] = object()
+        live_retrieval._bound_retrieval_cache(cache)
+
+    assert len(cache) == cap
+    assert "k_0" not in cache
+    assert f"k_{cap + 14}" in cache
+
+

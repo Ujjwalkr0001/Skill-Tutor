@@ -56,12 +56,96 @@ _STATIC_DIR = Path(__file__).resolve().parent / "static"
 _SESSION_MANAGER = DemoSessionManager()
 _ACTIVITY_TRACKER = ActivityTracker()
 # Speech-start prefetch cache: {session_id: (mono_ts, frame_hash, snapshot, id_map, id_text)}
+_MAX_LIVE_CACHE_ENTRIES = 32
+_PREFETCH_EVICT_AGE_S = 600.0
 _PREFETCH_CACHE: dict[str, tuple[float, str, str, dict[str, dict[str, object]], str]] = {}
 _PREFETCH_LUMA: dict[str, list[float]] = {}
 _LAST_ANNOTATED_TARGET: dict[str, dict[str, object]] = {}
 _PREFETCH_TASKS: dict[str, asyncio.Task[tuple[str, list[dict[str, object]], float, float]]] = {}
 _PLAYBACK_ACKS: dict[str, dict[str, object]] = {}
 _STT_WS_SESSIONS: set[str] = set()
+
+
+def _prune_live_caches() -> None:
+    """
+    Input:
+        None (operates on module-level live tutor cache dictionaries).
+    Processing:
+        1. Evict prefetch cache entries (and matching luma fingerprints) older than
+           `_PREFETCH_EVICT_AGE_S`.
+        2. Drop completed or cancelled prefetch tasks from `_PREFETCH_TASKS`.
+        3. Enforce FIFO entry cap `_MAX_LIVE_CACHE_ENTRIES` across live session caches
+           (`_PREFETCH_CACHE`, `_PREFETCH_LUMA`, `_LAST_ANNOTATED_TARGET`,
+           `_PLAYBACK_ACKS`, `_FREEFORM_LANG_STATE`).
+    Output:
+        None.
+    Edge Cases Considered:
+        - Safe if `_FREEFORM_LANG_STATE` has not yet been initialized.
+        - Never cancels active in-flight tasks or evicts newer entries ahead of older ones.
+    """
+    now_mono = time.monotonic()
+    stale_pf = [
+        sid
+        for sid, entry in _PREFETCH_CACHE.items()
+        if not entry or (now_mono - float(entry[0])) > _PREFETCH_EVICT_AGE_S
+    ]
+    for sid in stale_pf:
+        _PREFETCH_CACHE.pop(sid, None)
+        _PREFETCH_LUMA.pop(sid, None)
+
+    done_tasks = [sid for sid, task in _PREFETCH_TASKS.items() if task.done()]
+    for sid in done_tasks:
+        _PREFETCH_TASKS.pop(sid, None)
+
+    bounded_caches: list[dict[str, Any]] = [
+        _PREFETCH_CACHE,
+        _PREFETCH_LUMA,
+        _LAST_ANNOTATED_TARGET,
+        _PLAYBACK_ACKS,
+    ]
+    ff_store = globals().get("_FREEFORM_LANG_STATE")
+    if isinstance(ff_store, dict):
+        bounded_caches.append(ff_store)
+    for cache in bounded_caches:
+        while len(cache) > _MAX_LIVE_CACHE_ENTRIES:
+            oldest_key = next(iter(cache))
+            cache.pop(oldest_key, None)
+
+
+def cleanup_live_session_state(session_id: str) -> None:
+    """
+    Input:
+        session_id (str): Identifier of the session being stopped or reset.
+    Processing:
+        1. Cancel any active prefetch task belonging to `session_id`.
+        2. Remove `session_id` from all live per-session caches (`_PREFETCH_CACHE`,
+           `_PREFETCH_LUMA`, `_LAST_ANNOTATED_TARGET`, `_PLAYBACK_ACKS`,
+           `_FREEFORM_LANG_STATE`, `_STT_WS_SESSIONS`).
+        3. Drop any pending `_STREAM_DELIVERY` records keyed by `session_id`.
+    Output:
+        None.
+    Edge Cases Considered:
+        - No-op when `session_id` is empty or absent from caches.
+        - Safe to call outside an active event loop when cancelling a task object.
+    """
+    if not session_id:
+        return
+    task = _PREFETCH_TASKS.pop(session_id, None)
+    if task is not None and not task.done():
+        task.cancel()
+    _PREFETCH_CACHE.pop(session_id, None)
+    _PREFETCH_LUMA.pop(session_id, None)
+    _LAST_ANNOTATED_TARGET.pop(session_id, None)
+    _PLAYBACK_ACKS.pop(session_id, None)
+    _STT_WS_SESSIONS.discard(session_id)
+    ff_store = globals().get("_FREEFORM_LANG_STATE")
+    if isinstance(ff_store, dict):
+        ff_store.pop(session_id, None)
+    stream_deliv = globals().get("_STREAM_DELIVERY")
+    if isinstance(stream_deliv, dict):
+        stale_keys = [k for k in stream_deliv if isinstance(k, tuple) and len(k) >= 1 and k[0] == session_id]
+        for k in stale_keys:
+            stream_deliv.pop(k, None)
 
 
 def _write_latency_event(session_id: str, turn_id: str, event: str, **fields: object) -> None:
@@ -382,6 +466,7 @@ async def record_playback_ack(
         "status": norm_status,
         "updated_at": round(time.time(), 3),
     }
+    _prune_live_caches()
     result = {}
     if turn_id.isdecimal():
         turn_seq = int(turn_id)
@@ -728,6 +813,7 @@ async def check_learner_action(
     id_map, id_text = build_indexed_word_boxes(filt, max_items=220)
     frame_hash = hashlib.sha256(raw).hexdigest()[:16]
     _PREFETCH_CACHE[session_id] = (time.monotonic(), frame_hash, "", id_map, id_text)
+    _prune_live_caches()
 
     gemma = SarvamGemmaVisionProvider(settings=settings)
     try:
@@ -907,6 +993,7 @@ async def warm_ocr_cache_on_screen_change(
     id_map, id_text = build_indexed_word_boxes(filt, max_items=220)
     prev_snap = existing[2] if existing is not None else ""
     _PREFETCH_CACHE[session_id] = (time.monotonic(), frame_hash, prev_snap, id_map, id_text)
+    _prune_live_caches()
     print(
         f"[WARM OCR] session={session_id} hash={frame_hash} "
         f"raw={len(w_boxes)} filt={len(filt)} indexed={len(id_map)} ms={w_ms}",
@@ -1012,6 +1099,7 @@ async def prefetch_screen_endpoint(
         id_map, id_text = build_indexed_word_boxes(w_boxes, max_items=220)
         _PREFETCH_CACHE[session_id] = (time.monotonic(), frame_hash, snapshot, id_map, id_text)
         _PREFETCH_LUMA[session_id] = _bytes_to_luma_64x36(raw)
+        _prune_live_caches()
         print(
             f"[PREFETCH] session={session_id} hash={frame_hash} "
             f"gemma={g_ms}ms winocr={w_ms}ms indexed_ids={len(id_map)}",
@@ -2274,6 +2362,7 @@ async def ask_live_tutor_stream(
                         "frame_hash": _cur_frame_hash,
                         "anns": list(anns),
                     }
+                    _prune_live_caches()
                 all_anns.extend(anns)
                 spoken_text = sanitize_spoken_text(ev.say_text, selected_ids, id_map)
                 if not anns and spoken_text:
@@ -2932,8 +3021,10 @@ async def ask_tutor_live_parallel(
     lang_desc = _build_lang_inst(active_lang_cfg)
 
     session = _SESSION_MANAGER.get_or_create_session(session_id, language=effective_lang)
-    debug_img_path = Path("data/debug_frames/latest_sent_to_llm.jpg")
-    if latest_bytes:
+    import os as _os_dbg
+
+    if latest_bytes and _os_dbg.getenv("LOW_MEMORY_MODE", "").lower() != "true":
+        debug_img_path = Path("data/debug_frames/latest_sent_to_llm.jpg")
         debug_img_path.parent.mkdir(parents=True, exist_ok=True)
         debug_img_path.write_bytes(latest_bytes)
 
@@ -3273,6 +3364,7 @@ async def ask_tutor_live_parallel(
                     id_map,
                     id_text,
                 )
+                _prune_live_caches()
                 # Resolve only IDs selected from the current structured element table.
                 target_ids = [
                     lbl.strip()

@@ -784,6 +784,12 @@ async def handle_session_action(session_id: str, body: SessionActionRequest) -> 
             SESSION_MANAGER.set_status(session_id, TeachingState.WAITING_FOR_ACTION, "ACTIVE")
         elif act == "stop":
             SESSION_MANAGER.set_status(session_id, TeachingState.STOPPED, "STOPPED")
+            try:
+                from backend.app.modules.m07_5_demo.router import cleanup_live_session_state
+
+                cleanup_live_session_state(session_id)
+            except Exception:
+                pass
         else:
             raise HTTPException(status_code=400, detail=f"Unsupported action: {body.action}")
     except KeyError as exc:
