@@ -7,7 +7,9 @@ function button() {
 }
 
 const requests = [];
+const browserSpoken = [];
 let micRequests = 0;
+let speechFailure = false;
 let now = 0;
 const micStream = { getTracks: () => [{ stop() {} }] };
 const screenStream = {
@@ -27,7 +29,9 @@ const video = {
   play: async () => {},
 };
 const context = {
-  window: {},
+  window: { speechSynthesis: { speak: utterance => browserSpoken.push(utterance.text), cancel() {} } },
+  SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
+  AbortController,
   document: {
     createElement: () => ({
       getContext: () => ({ drawImage() {} }),
@@ -59,8 +63,10 @@ const context = {
   setInterval: () => 1,
   clearInterval() {},
   setTimeout: () => 1,
+  clearTimeout() {},
   fetch: async (url, options) => {
     requests.push({ url, options });
+    if (speechFailure && url === "/api/v1/demo/speak") return { ok: false, status: 502 };
     return { ok: true, json: async () => ({ transcript: "Question", answer: "Answer" }) };
   },
 };
@@ -109,6 +115,25 @@ vm.runInNewContext(
   assert.equal(requests.length, 1, "speech should send automatically after silence");
   assert.equal(requests[0].url, "/api/v1/demo/ask-live");
   assert.equal(requests[0].options.body.get("audio").type, "audio/webm");
+  assert.equal(browserSpoken.at(-1), "Answer", "browser must speak an answer without provider audio");
+  tutor.stop(false);
+
+  speechFailure = true;
+  await tutor.start(screenStream, "session-2", {
+    session_id: "session-2", current_step_id: "step-1", current_step_index: 1,
+    total_steps: 2, lesson_title: "Lesson", retry_count: 0,
+    learner_speech: "First instruction", language: "en-IN",
+  });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(browserSpoken.at(-1), "First instruction", "browser must speak if provider TTS fails");
+
+  context.Audio = class {
+    play() { return Promise.reject(new Error("autoplay blocked")); }
+    pause() {}
+  };
+  tutor.playAudio("dGVzdA==", "audio/wav", "Playback fallback", "en-IN");
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(browserSpoken.at(-1), "Playback fallback", "browser must speak if audio playback fails");
   tutor.stop(false);
   process.stdout.write("Browser tutor hands-free flow passed\n");
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -17,6 +17,7 @@ class BrowserScreenTutor {
     this.audioProcessor = null;
     this.recorder = null;
     this.audio = null;
+    this.browserUtterance = null;
     this.popWindow = null;
     this.timer = null;
     this.voiceInFlight = false;
@@ -220,7 +221,8 @@ class BrowserScreenTutor {
       const result = await response.json();
       if (result.caption && !this.speechActive && !this.voiceInFlight) {
         this.caption.textContent = result.caption;
-        if (result.audio_base64) this.playAudio(result.audio_base64, "audio/wav");
+        if (result.audio_base64) this.playAudio(result.audio_base64, "audio/wav", result.caption,
+          document.getElementById("langSelect").value || "hi-IN");
       }
     } catch (error) {
       this.detail.textContent = error.message;
@@ -229,7 +231,50 @@ class BrowserScreenTutor {
     }
   }
 
-  playAudio(base64, mime) {
+  finishSpeech() {
+    this.tutorSpeaking = false;
+    this.setMode(this.muted ? "Muted" : "Listening", this.muted ? "paused" : "listening",
+      "Watching and listening hands-free");
+    if (this.pendingStep) {
+      const pending = this.pendingStep;
+      this.pendingStep = null;
+      this.speakStepInstruction(pending);
+    }
+  }
+
+  speakWithBrowser(text, language, reason = "") {
+    if (!text || !window.speechSynthesis || typeof SpeechSynthesisUtterance === "undefined") {
+      this.setMode("Voice unavailable", "error", reason || "Speech playback is unavailable in this browser.");
+      return;
+    }
+    this.stopSpeaking();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = language || "hi-IN";
+    utterance.rate = 1;
+    this.browserUtterance = utterance;
+    this.tutorSpeaking = true;
+    this.setMode("Tutor speaking", "speaking", "Browser voice is speaking. You can interrupt by speaking.");
+    utterance.onend = () => {
+      if (this.browserUtterance !== utterance) return;
+      this.browserUtterance = null;
+      this.finishSpeech();
+    };
+    utterance.onerror = event => {
+      if (this.browserUtterance !== utterance) return;
+      this.browserUtterance = null;
+      this.tutorSpeaking = false;
+      this.setMode("Voice unavailable", "error", `Browser speech failed (${event.error || "unknown"}).`);
+    };
+    try {
+      window.speechSynthesis.speak(utterance);
+    } catch (error) {
+      this.browserUtterance = null;
+      this.tutorSpeaking = false;
+      this.setMode("Voice unavailable", "error", `Browser speech failed: ${error.message}`);
+    }
+  }
+
+  playAudio(base64, mime, fallbackText = "", language = "hi-IN") {
     this.stopSpeaking();
     this.audio = new Audio(`data:${mime};base64,${base64}`);
     const current = this.audio;
@@ -237,18 +282,18 @@ class BrowserScreenTutor {
     this.setMode("Tutor speaking", "speaking", "You can interrupt by speaking.");
     const done = () => {
       if (this.audio !== current) return;
+      this.audio = null;
+      this.finishSpeech();
+    };
+    const failed = error => {
+      if (this.audio !== current) return;
+      this.audio = null;
       this.tutorSpeaking = false;
-      this.setMode(this.muted ? "Muted" : "Listening", this.muted ? "paused" : "listening",
-        "Watching and listening hands-free");
-      if (this.pendingStep) {
-        const pending = this.pendingStep;
-        this.pendingStep = null;
-        this.speakStepInstruction(pending);
-      }
+      this.speakWithBrowser(fallbackText, language, `Audio playback failed: ${error?.message || "unknown"}`);
     };
     current.onended = done;
-    current.onerror = done;
-    current.play().catch(done);
+    current.onerror = failed;
+    current.play().catch(failed);
   }
 
   stopSpeaking() {
@@ -256,6 +301,10 @@ class BrowserScreenTutor {
     if (this.audio) {
       this.audio.pause();
       this.audio = null;
+    }
+    if (this.browserUtterance) {
+      this.browserUtterance = null;
+      window.speechSynthesis.cancel();
     }
     this.tutorSpeaking = false;
     if (wasSpeaking && this.sessionId) {
@@ -269,27 +318,37 @@ class BrowserScreenTutor {
     const text = snapshot.learner_speech || snapshot.current_instruction;
     if (!text) return;
     const sessionId = this.sessionId;
+    const language = snapshot.language_config?.speech_synthesis_language || snapshot.language || "hi-IN";
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
     try {
       const response = await fetch("/api/v1/demo/speak", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           session_id: sessionId,
           text,
-          language: snapshot.language_config?.speech_synthesis_language || snapshot.language || "hi-IN",
+          language,
         }),
       });
-      if (!response.ok) return;
+      if (!response.ok) throw new Error(`Speech service failed (${response.status})`);
       const result = await response.json();
       if (this.sessionId !== sessionId) return;
       if (this.speechActive || this.voiceInFlight) {
         this.pendingStep = snapshot;
         return;
       }
-      if (result.audio_base64) this.playAudio(result.audio_base64,
-        result.audio_mime_type || result.audio_mime || "audio/wav");
-    } catch {
-      this.detail.textContent = "Tutor voice is temporarily unavailable; text is still visible.";
+      if (!result.audio_base64) throw new Error("Speech service returned no audio");
+      this.playAudio(result.audio_base64,
+        result.audio_mime_type || result.audio_mime || "audio/wav", text, language);
+    } catch (error) {
+      if (this.sessionId !== sessionId) return;
+      if (this.speechActive || this.voiceInFlight) this.pendingStep = snapshot;
+      else this.speakWithBrowser(text, language, error.name === "AbortError"
+        ? "Speech service timed out" : error.message);
+    } finally {
+      clearTimeout(timeout);
     }
   }
 
@@ -326,7 +385,10 @@ class BrowserScreenTutor {
         this.caption.textContent = result.answer;
         this.onAnswer(result.answer);
       }
-      if (result.audio_base64) this.playAudio(result.audio_base64, result.audio_mime || "audio/wav");
+      if (result.audio_base64) this.playAudio(result.audio_base64, result.audio_mime || "audio/wav",
+        result.answer || "", document.getElementById("langSelect").value || "hi-IN");
+      else if (result.answer) this.speakWithBrowser(result.answer,
+        document.getElementById("langSelect").value || "hi-IN", "Speech service returned no audio");
       else this.setMode("Listening", "listening", "Watching and listening hands-free");
     } catch (error) {
       this.setMode("Listening", "listening", error.message);
