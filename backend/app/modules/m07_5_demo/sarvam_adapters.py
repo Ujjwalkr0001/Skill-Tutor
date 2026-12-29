@@ -300,6 +300,7 @@ async def generate_sarvam_reasoning_response(
     user_prompt: str,
     max_tokens: int = 120,
     timeout_seconds: float = 15.0,
+    temperature: float = 0.2,
 ) -> tuple[str, float]:
     """
     Input:
@@ -344,7 +345,7 @@ async def generate_sarvam_reasoning_response(
                         {"role": "user", "content": user_prompt},
                     ],
                     "max_tokens": max_tokens,
-                    "temperature": 0.2,
+                    "temperature": temperature,
                 },
             )
     except httpx.TimeoutException as exc:

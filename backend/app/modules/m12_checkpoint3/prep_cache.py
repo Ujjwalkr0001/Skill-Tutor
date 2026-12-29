@@ -166,15 +166,17 @@ async def _extract_canonical_topic(raw_goal: str) -> str | None:
         raw, _latency = await generate_sarvam_reasoning_response(
             settings=settings,
             system_prompt=(
-                "Extract the canonical learning topic from the user's goal as a concise "
-                "lowercase English phrase (1 to 5 words). Strip filler phrases like 'teach me', "
-                "'basics', 'for beginners', and language names, but KEEP different products, "
-                "tools, subtopics, and distinct goals separate. Respond with ONLY the topic "
-                "phrase and nothing else."
+                "Return ONLY the exact product or skill subject from the user's message, "
+                "translated to lowercase English if in another language. Include a subtopic "
+                "ONLY when the user explicitly wrote it. Never invent, add, expand, or "
+                "substitute words not present in the message. Omit verbs, learning words, "
+                "proficiency levels, language names, and filler words. Return only the "
+                "minimal subject phrase."
             ),
             user_prompt=cleaned_goal,
-            max_tokens=20,
+            max_tokens=16,
             timeout_seconds=8.0,
+            temperature=0.0,
         )
         topic = " ".join((raw or "").strip().lower().strip(".\"'`").split())
         return topic if topic and len(topic) <= 80 else None
