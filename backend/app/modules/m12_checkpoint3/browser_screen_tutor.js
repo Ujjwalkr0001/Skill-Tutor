@@ -28,6 +28,7 @@ class BrowserScreenTutor {
     this.inFlight = false;
     this.lastSpokenKey = "";
     this._spokenOrInFlightKeys = new Set();
+    this.activeStreamController = null;
     this.pendingStep = null;
     this.popButton.hidden = !window.documentPictureInPicture;
     this.popButton.onclick = () => this.popOut();
@@ -115,8 +116,9 @@ class BrowserScreenTutor {
     }
     if (this.generation === generation) {
       this.updateLesson(snapshot);
-      this.timer = setInterval(() => this.tick(), 4000);
-      setTimeout(() => this.tick(), 700);
+      // Periodic 4s /api/v1/rt/live-tick RapidOCR polling disabled (HV-024):
+      // matches desktop-companion/overlay.js and prevents 0.1 CPU contention on Render.
+      // Screen frames are captured event-driven on speech start/end inside sendVoice().
     }
   }
 
@@ -404,36 +406,180 @@ class BrowserScreenTutor {
     else this.speakStepInstruction(snapshot);
   }
 
+  playAudioBlobAsync(base64, mime, fallbackText, language, onPlaying) {
+    return new Promise(resolve => {
+      this.stopSpeaking();
+      const current = new Audio(`data:${mime};base64,${base64}`);
+      this.audio = current;
+      this.tutorSpeaking = true;
+      this.setMode("Tutor speaking", "speaking", "You can interrupt by speaking.");
+      current.onplaying = () => {
+        if (this.audio === current && onPlaying) onPlaying();
+      };
+      const done = () => {
+        if (this.audio !== current) { resolve(false); return; }
+        this.audio = null;
+        this.tutorSpeaking = false;
+        resolve(true);
+      };
+      const failed = error => {
+        if (this.audio !== current) { resolve(false); return; }
+        this.audio = null;
+        this.tutorSpeaking = false;
+        this.speakWithBrowser(fallbackText, language, `Audio playback failed: ${error?.message || "unknown"}`);
+        resolve(false);
+      };
+      current.onended = done;
+      current.onerror = failed;
+      current.play().catch(failed);
+    });
+  }
+
   async sendVoice(audioBlob, startFramePromise, mime) {
     const sessionId = this.sessionId;
     if (!sessionId || !audioBlob.size) { this.voiceInFlight = false; return; }
+    const turnGen = this.generation;
+    const tSendStart = performance.now();
+    const langVal = document.getElementById("langSelect").value || "hi-IN";
+    const clientTurnId = `br_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    if (this.activeStreamController) {
+      this.activeStreamController.abort();
+      this.activeStreamController = null;
+    }
+    const controller = new AbortController();
+    this.activeStreamController = controller;
+    let emittedCount = 0;
+    let fallbackAllowed = true;
+    let needFallback = false;
     try {
       this.setMode("Thinking", "thinking", "Understanding your question...");
       const body = new FormData();
       body.append("session_id", sessionId);
-      body.append("language", document.getElementById("langSelect").value || "hi-IN");
+      body.append("client_turn_id", clientTurnId);
+      body.append("language", langVal);
       body.append("audio", audioBlob, mime === "audio/mp4" ? "question.mp4" : "question.webm");
       const startFrame = await startFramePromise;
       if (startFrame) body.append("frame_start", startFrame, "start.jpg");
       const endFrame = await this.frame();
       if (endFrame) body.append("frame_end", endFrame, "end.jpg");
-      const response = await fetch("/api/v1/demo/ask-live", { method: "POST", body });
-      if (!response.ok) throw new Error(`Voice request failed (${response.status})`);
-      const result = await response.json();
-      if (this.sessionId !== sessionId) return;
-      if (result.transcript) this.onTranscript(result.transcript);
-      if (result.answer) {
-        this.caption.textContent = result.answer;
-        this.onAnswer(result.answer);
+
+      // Prefer existing SSE streaming endpoint (Modules 26.6-26.6.2) for lower TTFA.
+      try {
+        const sResp = await fetch("/api/v1/demo/ask-live-stream", {
+          method: "POST",
+          body,
+          signal: controller.signal,
+        });
+        if (!sResp.ok || !sResp.body) {
+          needFallback = true;
+        } else {
+          const reader = sResp.body.getReader();
+          const decoder = new TextDecoder();
+          let buf = "";
+          let firstAudibleLogged = false;
+          const phraseQueue = [];
+          let playing = false;
+          const drain = async () => {
+            if (playing) return;
+            playing = true;
+            try {
+              while (phraseQueue.length && this.sessionId === sessionId && this.generation === turnGen) {
+                const ph = phraseQueue.shift();
+                if (ph.say_text) {
+                  this.caption.textContent = ph.say_text;
+                  this.onAnswer(ph.say_text);
+                }
+                if (ph.audio_base64) {
+                  await this.playAudioBlobAsync(
+                    ph.audio_base64,
+                    ph.audio_mime || "audio/mpeg",
+                    ph.say_text || "",
+                    ph.language_code || langVal,
+                    () => {
+                      if (!firstAudibleLogged) {
+                        firstAudibleLogged = true;
+                        const ttfa = Math.round(performance.now() - tSendStart);
+                        console.info(`[HV-024 BROWSER FIRST AUDIBLE] turn=${clientTurnId} ms=${ttfa}`);
+                      }
+                    }
+                  );
+                }
+              }
+            } finally {
+              playing = false;
+              if (!this.tutorSpeaking && this.sessionId === sessionId) {
+                this.setMode(this.muted ? "Muted" : "Listening", this.muted ? "paused" : "listening",
+                  "Watching and listening hands-free");
+              }
+            }
+          };
+
+          while (this.sessionId === sessionId && this.generation === turnGen) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += decoder.decode(value, { stream: true });
+            let sep = buf.indexOf("\n\n");
+            while (sep >= 0) {
+              const block = buf.slice(0, sep);
+              buf = buf.slice(sep + 2);
+              sep = buf.indexOf("\n\n");
+              const line = block.split("\n").find(l => l.startsWith("data:"));
+              if (!line) continue;
+              let ev = null;
+              try { ev = JSON.parse(line.slice(5).trim()); } catch { continue; }
+              if (ev.type === "meta" && ev.transcript) {
+                this.onTranscript(ev.transcript);
+              } else if (ev.type === "phrase") {
+                emittedCount += 1;
+                fallbackAllowed = false;
+                phraseQueue.push(ev);
+                drain();
+              } else if (ev.type === "error") {
+                fallbackAllowed = ev.fallback_allowed !== false && emittedCount === 0;
+                if (fallbackAllowed) needFallback = true;
+                else this.detail.textContent = ev.detail || "Streaming error";
+              }
+            }
+          }
+          // Wait for queued phrases to finish before clearing voiceInFlight.
+          while (playing && this.sessionId === sessionId && this.generation === turnGen) {
+            await new Promise(r => setTimeout(r, 80));
+          }
+        }
+      } catch (streamErr) {
+        if (streamErr.name === "AbortError") return;
+        needFallback = emittedCount === 0 && fallbackAllowed;
       }
-      if (result.audio_base64) this.playAudio(result.audio_base64, result.audio_mime || "audio/wav",
-        result.answer || "", document.getElementById("langSelect").value || "hi-IN");
-      else if (result.answer) this.speakWithBrowser(result.answer,
-        document.getElementById("langSelect").value || "hi-IN", "Speech service returned no audio");
-      else this.setMode("Listening", "listening", "Watching and listening hands-free");
+
+      if (needFallback && emittedCount === 0 && this.sessionId === sessionId && this.generation === turnGen) {
+        const response = await fetch("/api/v1/demo/ask-live", {
+          method: "POST",
+          body,
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(`Voice request failed (${response.status})`);
+        const result = await response.json();
+        if (this.sessionId !== sessionId || this.generation !== turnGen) return;
+        if (result.transcript) this.onTranscript(result.transcript);
+        if (result.answer) {
+          this.caption.textContent = result.answer;
+          this.onAnswer(result.answer);
+        }
+        if (result.audio_base64) {
+          this.playAudio(result.audio_base64, result.audio_mime || "audio/wav",
+            result.answer || "", langVal);
+        } else if (result.answer) {
+          this.speakWithBrowser(result.answer, langVal, "Speech service returned no audio");
+        } else {
+          this.setMode("Listening", "listening", "Watching and listening hands-free");
+        }
+      }
     } catch (error) {
-      this.setMode("Listening", "listening", error.message);
+      if (error.name !== "AbortError") {
+        this.setMode("Listening", "listening", error.message);
+      }
     } finally {
+      if (this.activeStreamController === controller) this.activeStreamController = null;
       this.voiceInFlight = false;
       if (this.pendingStep && !this.tutorSpeaking) {
         const pending = this.pendingStep;
@@ -447,6 +593,10 @@ class BrowserScreenTutor {
     this.generation++;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    if (this.activeStreamController) {
+      this.activeStreamController.abort();
+      this.activeStreamController = null;
+    }
     this.recordingShouldSend = false;
     this.speechActive = false;
     this.voiceInFlight = false;
