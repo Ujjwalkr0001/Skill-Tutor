@@ -2395,7 +2395,9 @@ async def ask_live_tutor_stream(
                         flush=True,
                     )
                 _raw_signals_screen = '"needs_screen":true' in (parser.raw_text or "").replace(" ", "").lower()
-                _g_dedupe_key = (_cur_frame_hash, " ".join((ev.say_text or transcript).lower().split())[:120])
+                # Dedupe grounding once per (frame, learner question) so 3-phrase replies
+                # don't fire 3 redundant Gemma GPU calls or flicker the same box.
+                _g_dedupe_key = (_cur_frame_hash, " ".join((transcript or "").lower().split())[:120])
                 _need_visual_grounding = (
                     not anns
                     and (bool(ev.needs_screen) or _explicit_locate_intent or _raw_signals_screen or _repeat_mark)

@@ -129,12 +129,28 @@ function clampBox(box) {
  * - For duplicate exact matches, uses Gemma's hint box center as a tie-breaker and
  *   rejects genuinely ambiguous ties (delta distance < 0.03).
  */
+const _GENERIC_UI_SUFFIXES = new Set([
+  "tab", "button", "btn", "icon", "menu", "panel", "tool", "option",
+  "field", "bar", "link", "item", "control", "controls", "section",
+]);
+
 function snapLabelToOcrWords(label, ocrWords, hintBox = null) {
-  const targetTokens = tokenizePhrase(label);
+  let targetTokens = tokenizePhrase(label);
   if (!targetTokens.length) {
     return { snapped: false, reason: "empty_label", box: null, match_count: 0 };
   }
-  const candidates = buildPhraseCandidates(ocrWords, targetTokens);
+  let candidates = buildPhraseCandidates(ocrWords, targetTokens);
+  if (candidates.length === 0 && targetTokens.length > 1) {
+    // Strip trailing generic UI descriptor ("Data tab" -> "Data", "Text icon" -> "Text").
+    const trimmed = [...targetTokens];
+    while (trimmed.length > 1 && _GENERIC_UI_SUFFIXES.has(trimmed[trimmed.length - 1])) {
+      trimmed.pop();
+    }
+    if (trimmed.length < targetTokens.length) {
+      targetTokens = trimmed;
+      candidates = buildPhraseCandidates(ocrWords, targetTokens);
+    }
+  }
   if (candidates.length === 0) {
     return { snapped: false, reason: "no_exact_ocr_match", box: null, match_count: 0 };
   }
