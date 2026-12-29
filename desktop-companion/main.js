@@ -549,7 +549,7 @@ function startAnnotationBridge() {
         const frameHash = String(body.frame_hash || "").trim().slice(0, 64);
         let frameB64 = typeof body.frame_base64 === "string" ? body.frame_base64 : "";
         let ocrRes = { words: [], cached: false, ms: 0, skipped: "no_frame" };
-        if (frameB64 && process.platform === "win32") {
+        if ((frameB64 || getCachedOcrWords(frameHash)) && process.platform === "win32") {
           try {
             ocrRes = await runLocalWinOcr(frameB64, frameHash);
           } catch (ocrErr) {
