@@ -313,6 +313,12 @@ class SarvamGemmaVisionProvider:
             jpeg_quality=self._config.gemma_jpeg_quality,
         )
         encoded = base64.b64encode(jpeg_bytes).decode("ascii")
+        _hedge = (tutor_reply or "").lower()
+        _tutor_is_hedging = any(
+            p in _hedge
+            for p in ("not sure", "unsure", "cannot see", "can't see", "don't see", "don't have", "unclear")
+        )
+        _tutor_line = "" if (not tutor_reply or _tutor_is_hedging) else f"\nTutor: {tutor_reply[:320]}"
         prompt = (
             "You are a precise UI element grounder. Look closely at the screenshot.\n"
             "Given the learner's question and tutor's reply, find the SINGLE most relevant "
@@ -321,12 +327,14 @@ class SarvamGemmaVisionProvider:
             "LABEL: <exact short visible text or NONE>\n"
             "BOX: x1,y1,x2,y2\n"
             "Rules:\n"
+            "- Always locate the visible UI element named by the Learner if it appears anywhere in the screenshot, even if the Tutor says it is unsure or cannot see it.\n"
+            "- Ignore filler or speech-to-text noise words around the element name.\n"
             "- Coordinates are integers in 0..1000 (x1,y1 top-left; x2,y2 bottom-right).\n"
             "- Keep the box TIGHT around the exact UI element, not the whole window.\n"
             "- If the requested element is NOT visible on this screenshot, reply:\n"
             "LABEL: NONE\nBOX: NONE\n"
-            f"Learner: {user_question[:240]}\n"
-            f"Tutor: {tutor_reply[:320]}"
+            f"Learner: {user_question[:240]}"
+            f"{_tutor_line}"
         )
         payload = {
             "model": self._config.sarvam_vision_model,
