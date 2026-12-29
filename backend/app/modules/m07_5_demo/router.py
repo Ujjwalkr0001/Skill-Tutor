@@ -2371,92 +2371,30 @@ async def ask_live_tutor_stream(
                 # visual grounding ONCE per frame/target (deduped by _grounded_frame_keys).
                 _cur_frame_hash = hashlib.sha256(latest_bytes).hexdigest()[:16] if latest_bytes else ""
                 _last_ann = _LAST_ANNOTATED_TARGET.get(session_id) or {}
+                # Only reuse the previous target on true repeat/anaphoric requests ("again",
+                # "mark it", "show it"), never when the learner asks for a new named element.
                 _repeat_mark = bool(
                     _last_ann.get("label")
                     and re.search(
-                        r"(?i)(again|repeat|mark|highlight|show|dikha|phir|dobara|फिर|दोबारा|फરી)",
+                        r"(?i)(\bagain\b|\brepeat\b|\bphir\b|\bdobara\b|\bmark\s+it\b|\bshow\s+it\b|\bhighlight\s+it\b|फिर|दोबारा|फरी|ફરી)",
                         transcript,
                     )
                 )
-                # Reuse last validated annotation on identical frame for follow-up requests (zero extra Gemma call).
+                # Reuse last validated annotation on identical frame for true repeat requests (zero extra Gemma call).
                 if not anns and _repeat_mark and _last_ann.get("frame_hash") == _cur_frame_hash and _last_ann.get("anns"):
                     anns = list(_last_ann["anns"])
                     print(
                         f"[{_ts()}] [STREAM ANN REUSE] label={_last_ann.get('label')!r} hash={_cur_frame_hash}",
                         flush=True,
                     )
+                _raw_signals_screen = '"needs_screen":true' in (parser.raw_text or "").replace(" ", "").lower()
                 _g_dedupe_key = (_cur_frame_hash, " ".join((ev.say_text or transcript).lower().split())[:120])
                 _need_visual_grounding = (
                     not anns
-                    and (bool(ev.needs_screen) or _repeat_mark)
+                    and (bool(ev.needs_screen) or _explicit_locate_intent or _raw_signals_screen or _repeat_mark)
                     and bool(latest_bytes)
                     and _g_dedupe_key not in _grounded_frame_keys
                 )
-                if _need_visual_grounding and not await request.is_disconnected():
-                    _grounded_frame_keys.add(_g_dedupe_key)
-                    from backend.app.providers.sarvam.gemma_vision_provider import (
-                        SarvamGemmaVisionProvider,
-                    )
-                    _gemma_loc = SarvamGemmaVisionProvider(settings=settings)
-                    try:
-                        _loc_label, _loc_box, _loc_ms = await _gemma_loc.locate_target_box_direct(
-                            image_bytes=latest_bytes,
-                            user_question=transcript,
-                            tutor_reply=ev.say_text,
-                            timeout_seconds=6.0,
-                        )
-                        if (
-                            _loc_box is not None
-                            and _loc_label
-                            and _val_box(
-                                _loc_box,
-                                "GEMMA_GPU_DIRECT",
-                                label=_loc_label,
-                                frame_hash=_cur_frame_hash,
-                                expected_frame_hash=_cur_frame_hash,
-                            )
-                            == "GROUNDED"
-                            and not await request.is_disconnected()
-                        ):
-                            _badge = str(_loc_label)[:24]
-                            anns.append(
-                                {
-                                    "annotation_type": "HIGHLIGHT",
-                                    "badge_label": _badge,
-                                    "normalized_box": {
-                                        "nx1": _loc_box[0],
-                                        "ny1": _loc_box[1],
-                                        "nx2": _loc_box[2],
-                                        "ny2": _loc_box[3],
-                                    },
-                                    "visual_style": {
-                                        "stroke": "#38bdf8",
-                                        "fill": "rgba(56, 189, 248, 0.20)",
-                                        "strokeWidth": 3,
-                                        "badgeLabel": _badge,
-                                    },
-                                }
-                            )
-                            print(
-                                f"[{_ts()}] [STREAM GEMMA GPU BOX] label={_badge!r} "
-                                f"box={_loc_box} ms={_loc_ms}",
-                                flush=True,
-                            )
-                    except Exception as _loc_exc:
-                        print(
-                            f"[{_ts()}] [STREAM GEMMA GPU BOX SKIP] {type(_loc_exc).__name__}",
-                            flush=True,
-                        )
-                    finally:
-                        await _gemma_loc.close()
-                if anns and _cur_frame_hash:
-                    _LAST_ANNOTATED_TARGET[session_id] = {
-                        "label": str(anns[0].get("badge_label") or ""),
-                        "frame_hash": _cur_frame_hash,
-                        "anns": list(anns),
-                    }
-                    _prune_live_caches()
-                all_anns.extend(anns)
                 spoken_text = sanitize_spoken_text(ev.say_text, selected_ids, id_map)
                 if not anns and spoken_text:
                     import re as _re_hl
@@ -2494,6 +2432,27 @@ async def ask_live_tutor_stream(
                     return None
                 if not spoken_text:
                     return None
+                _grounding_task: asyncio.Task[tuple[str, list[float] | None, float]] | None = None
+                if _need_visual_grounding and not await request.is_disconnected():
+                    _grounded_frame_keys.add(_g_dedupe_key)
+
+                    async def _run_gemma_grounding() -> tuple[str, list[float] | None, float]:
+                        """Run bounded direct Gemma GPU grounding concurrently with TTS."""
+                        from backend.app.providers.sarvam.gemma_vision_provider import (
+                            SarvamGemmaVisionProvider,
+                        )
+                        _gemma_loc = SarvamGemmaVisionProvider(settings=settings)
+                        try:
+                            return await _gemma_loc.locate_target_box_direct(
+                                image_bytes=latest_bytes,
+                                user_question=transcript,
+                                tutor_reply=ev.say_text,
+                                timeout_seconds=6.0,
+                            )
+                        finally:
+                            await _gemma_loc.close()
+
+                    _grounding_task = asyncio.create_task(_run_gemma_grounding())
                 print(
                     f"[{_ts()}] [ANNOTATION TRACE] user_text={transcript[:240]!r} "
                     f"elements={id_text[:1200]!r} raw_llm={parser.raw_text[:1200]!r} "
@@ -2561,6 +2520,61 @@ async def ask_live_tutor_stream(
                     audio_b64, ttfa, tts_ms, mime, _mdl, _spk = await _synthesize_unified_tts(
                         settings=settings, text=spoken_text, language_code=effective_lang
                     )
+                if _grounding_task is not None:
+                    try:
+                        _loc_label, _loc_box, _loc_ms = await _grounding_task
+                        if (
+                            _loc_box is not None
+                            and _loc_label
+                            and _val_box(
+                                _loc_box,
+                                "GEMMA_GPU_DIRECT",
+                                label=_loc_label,
+                                frame_hash=_cur_frame_hash,
+                                expected_frame_hash=_cur_frame_hash,
+                            )
+                            == "GROUNDED"
+                            and not await request.is_disconnected()
+                        ):
+                            _badge = str(_loc_label)[:24]
+                            anns.append(
+                                {
+                                    "annotation_type": "HIGHLIGHT",
+                                    "badge_label": _badge,
+                                    "normalized_box": {
+                                        "nx1": _loc_box[0],
+                                        "ny1": _loc_box[1],
+                                        "nx2": _loc_box[2],
+                                        "ny2": _loc_box[3],
+                                    },
+                                    "visual_style": {
+                                        "stroke": "#38bdf8",
+                                        "fill": "rgba(56, 189, 248, 0.20)",
+                                        "strokeWidth": 3,
+                                        "badgeLabel": _badge,
+                                    },
+                                }
+                            )
+                            print(
+                                f"[{_ts()}] [STREAM GEMMA GPU BOX] label={_badge!r} "
+                                f"box={_loc_box} ms={_loc_ms}",
+                                flush=True,
+                            )
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as _loc_exc:
+                        print(
+                            f"[{_ts()}] [STREAM GEMMA GPU BOX SKIP] {type(_loc_exc).__name__}",
+                            flush=True,
+                        )
+                if anns and _cur_frame_hash:
+                    _LAST_ANNOTATED_TARGET[session_id] = {
+                        "label": str(anns[0].get("badge_label") or ""),
+                        "frame_hash": _cur_frame_hash,
+                        "anns": list(anns),
+                    }
+                    _prune_live_caches()
+                all_anns.extend(anns)
                 if first_audio_byte_ms is None:
                     first_audio_byte_ms = round(
                         (time.perf_counter() - t_llm - (tts_ms - ttfa) / 1000.0) * 1000, 1
