@@ -892,6 +892,12 @@ async def prepare_autonomous_learning(req: PrepareLearningRequest) -> dict[str, 
     )
     m11 = CurriculumPlanningService(config=m11_cfg, discovery_service=m10)
     plan = await m11.build_curriculum_plan(disc)
+    from backend.app.core.config import get_settings
+    from backend.app.modules.m12_checkpoint3.curriculum_localizer import (
+        localize_curriculum_plan,
+    )
+
+    plan = await localize_curriculum_plan(plan, req.preferred_language, get_settings())
     stages.append(
         {
             "stage": "Sarvam embeddinggemma-2 Ranking + Curriculum",
