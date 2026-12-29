@@ -48,12 +48,13 @@ async def test_exact_hit_restart_and_personalization(tmp_path: Path) -> None:
         tmp_path (Path): Isolated temporary cache directory.
 
     Processing:
-        1. Save a beginner Excel preparation for `owner_a`.
+        1. Save a beginner Excel preparation for `owner_a` in `gu-IN`.
         2. Instantiate a fresh `SkillPrepCache` (simulating backend restart).
-        3. Lookup for `owner_b` in `gu-IN` and verify `EXACT_HIT` + learner isolation.
+        3. Lookup for `owner_b` in `gu-IN` -> `EXACT_HIT` + learner isolation.
+        4. Lookup for `owner_b` in `hi-IN` -> `MISS` (language isolation per HV-002).
 
     Output:
-        None: Asserts persistence across restart and isolated personalization.
+        None: Asserts persistence across restart, learner isolation, and language isolation.
 
     Edge Cases Considered:
         - Disk payload remains unmutated when personalized for another learner.
@@ -63,40 +64,60 @@ async def test_exact_hit_restart_and_personalization(tmp_path: Path) -> None:
         "backend.app.modules.m12_checkpoint3.prep_cache._embed_goal_optional",
         new=AsyncMock(return_value=[1.0, 0.0, 0.0]),
     ):
-        key = await cache.save("Teach me Microsoft Excel.", "beginner", False, _sample_payload())
+        key = await cache.save(
+            "Teach me Microsoft Excel.",
+            "beginner",
+            False,
+            _sample_payload(),
+            preferred_language="gu-IN",
+        )
         assert key is not None
 
-    restarted = SkillPrepCache(tmp_path)
-    res = await restarted.lookup("Teach me Microsoft Excel.", "owner_b", "gu-IN", "beginner", False)
-    assert res.status == "EXACT_HIT"
-    assert res.payload is not None
-    assert res.payload["curriculum"]["learner_id"] == "owner_b"
-    assert res.payload["goal"]["teaching_language"] == "gu-IN"
+        restarted = SkillPrepCache(tmp_path)
+        res = await restarted.lookup(
+            "Teach me Microsoft Excel.", "owner_b", "gu-IN", "beginner", False
+        )
+        assert res.status == "EXACT_HIT"
+        assert res.payload is not None
+        assert res.payload["curriculum"]["learner_id"] == "owner_b"
+        assert res.payload["goal"]["teaching_language"] == "gu-IN"
+
+        other_lang = await restarted.lookup(
+            "Teach me Microsoft Excel.", "owner_b", "hi-IN", "beginner", False
+        )
+        assert other_lang.status == "MISS"
 
 
-async def test_semantic_cross_language_hit_and_proficiency_upgrade(tmp_path: Path) -> None:
+async def test_semantic_same_language_hit_and_proficiency_upgrade(tmp_path: Path) -> None:
     """
     Input:
         tmp_path (Path): Isolated temporary cache directory.
 
     Processing:
-        1. Save beginner Excel with vector `[0.9, 0.1, 0.0]`.
+        1. Save beginner Excel in `hi-IN` with vector `[0.9, 0.1, 0.0]`.
         2. Query equivalent Hinglish `"Mujhe Excel sikhana hai."` (`[0.88, 0.12, 0.0]`)
-           at `beginner` -> must return `SEMANTIC_SHARED_HIT`.
-        3. Query same vector at `advanced` -> must return `PARTIAL_UPGRADE` (never false hit).
+           in `hi-IN` at `beginner` -> must return `SEMANTIC_SHARED_HIT`.
+        3. Query same vector in `gu-IN` -> must return `MISS` (per HV-002 language isolation).
+        4. Query same vector in `hi-IN` at `advanced` -> must return `PARTIAL_UPGRADE`.
 
     Output:
-        None: Asserts semantic hit and scope/proficiency gating.
+        None: Asserts semantic hit, language isolation, and scope/proficiency gating.
 
     Edge Cases Considered:
-        - Semantic similarity alone never serves beginner curriculum to advanced requests.
+        - Semantic similarity alone never serves wrong-language or lower-level curricula.
     """
     cache = SkillPrepCache(tmp_path)
     with patch(
         "backend.app.modules.m12_checkpoint3.prep_cache._embed_goal_optional",
         new=AsyncMock(return_value=[0.9, 0.1, 0.0]),
     ):
-        await cache.save("Teach me Microsoft Excel.", "beginner", False, _sample_payload())
+        await cache.save(
+            "Teach me Microsoft Excel.",
+            "beginner",
+            False,
+            _sample_payload(),
+            preferred_language="hi-IN",
+        )
 
     with patch(
         "backend.app.modules.m12_checkpoint3.prep_cache._embed_goal_optional",
@@ -105,6 +126,11 @@ async def test_semantic_cross_language_hit_and_proficiency_upgrade(tmp_path: Pat
         hit = await cache.lookup("Mujhe Excel sikhana hai.", "l2", "hi-IN", "beginner", False)
         assert hit.status == "SEMANTIC_SHARED_HIT"
         assert hit.similarity is not None and hit.similarity >= 0.78
+
+        cross_lang = await cache.lookup(
+            "Mujhe Excel sikhana hai.", "l2", "gu-IN", "beginner", False
+        )
+        assert cross_lang.status == "MISS"
 
         upg = await cache.lookup("Advanced Excel analytics", "l2", "hi-IN", "advanced", False)
         assert upg.status == "PARTIAL_UPGRADE"
