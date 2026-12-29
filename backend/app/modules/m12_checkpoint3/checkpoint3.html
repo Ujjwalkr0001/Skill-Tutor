@@ -861,6 +861,32 @@
       renderStepsTimelineFromSession(s);
     }
 
+    function handleMissingSession(sessionId) {
+      if (activeSessionId !== sessionId) return;
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      browserTutor.stop(false);
+      activeSessionId = null;
+      document.getElementById("activeSessionCard").classList.add("hidden");
+      setConsoleState("SESSION ENDED", "idle");
+      consoleInstruction.textContent = "This lesson session ended when the service restarted. Start the lesson again to continue.";
+      appendChat("note", "The service restarted. Start the lesson again to continue.");
+    }
+
+    async function pollActiveSession() {
+      const sessionId = activeSessionId;
+      if (!sessionId) return null;
+      const response = await fetch(`/api/v1/cp3/sessions/${sessionId}`);
+      if (response.status === 404) {
+        handleMissingSession(sessionId);
+        return null;
+      }
+      if (!response.ok || activeSessionId !== sessionId) return null;
+      const snapshot = await response.json();
+      if (activeSessionId !== sessionId) return null;
+      renderSessionProgress(snapshot);
+      return snapshot;
+    }
+
     async function sendSessAction(action) {
       if (!activeSessionId) {
         consoleInstruction.textContent = "Start a lesson first so the tutor has an active session.";
@@ -1125,14 +1151,13 @@
 
             if (pollTimer) clearInterval(pollTimer);
             pollTimer = setInterval(async () => {
-              if (!activeSessionId) return;
-              const pr = await fetch(`/api/v1/cp3/sessions/${activeSessionId}`);
-              if (pr.ok) {
-                const snap = await pr.json();
-                renderSessionProgress(snap);
-                if (snap.context_acknowledged) {
+              try {
+                const snap = await pollActiveSession();
+                if (snap?.context_acknowledged) {
                   hint.textContent = `Active: ${snap.connection_stage} (${snap.session_id})`;
                 }
+              } catch {
+                setConsoleState("OFFLINE", "offline");
               }
             }, 2500);
           } catch (e) {
@@ -1199,10 +1224,8 @@
           renderSessionProgress(d.session);
           if (!pollTimer) {
             pollTimer = setInterval(async () => {
-              if (!activeSessionId) return;
               try {
-                const pr = await fetch(`/api/v1/cp3/sessions/${activeSessionId}`);
-                if (pr.ok) renderSessionProgress(await pr.json());
+                await pollActiveSession();
               } catch {
                 setConsoleState("OFFLINE", "offline");
               }
