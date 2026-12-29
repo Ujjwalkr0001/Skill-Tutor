@@ -1742,7 +1742,8 @@
           linksEl.style.cssText = "display:inline-flex;gap:10px;margin-left:10px;font-size:12px;";
           linksEl.innerHTML =
             `<a href="hunarverse://launch?mode=annotation-only" style="color:var(--crimson);text-decoration:underline;">Launch desktop helper</a>` +
-            `<a href="https://github.com/Ujjwalkr0001/Skill-Tutor/releases/latest" target="_blank" rel="noopener" style="color:var(--muted);text-decoration:underline;">Download helper</a>`;
+            `<a href="https://github.com/Ujjwalkr0001/Skill-Tutor/releases/download/v0.1.0/HunarVerse.Annotation.Helper.Setup.0.1.0.exe" style="color:var(--muted);text-decoration:underline;">Download helper</a>` +
+            `<a href="https://github.com/Ujjwalkr0001/Skill-Tutor/releases/tag/v0.1.0" target="_blank" rel="noopener" style="color:var(--muted);text-decoration:underline;">Release notes &amp; SHA-256</a>`;
           hint.parentNode?.appendChild(linksEl);
           const hCtrl = new AbortController();
           const hTimer = setTimeout(() => hCtrl.abort(), 600);
