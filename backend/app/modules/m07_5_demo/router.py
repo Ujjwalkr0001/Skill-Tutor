@@ -2157,16 +2157,15 @@ async def ask_live_tutor_stream(
                         transcript,
                     )
                 )
-                # Separate intent from OCR confidence: when learner explicitly asks to locate/highlight
-                # (or model is confident) and OCR gave no grounded boxes, run bounded visual grounding
-                # in BOTH normal and LOW_MEMORY_MODE (non-empty OCR != target localized).
+                # Separate intent from OCR confidence: whenever a phrase requires current screen
+                # evidence (ev.needs_screen=True) and OCR gave no grounded boxes, run bounded
+                # visual grounding ONCE per frame/target (deduped by _grounded_frame_keys).
                 _cur_frame_hash = hashlib.sha256(latest_bytes).hexdigest()[:16] if latest_bytes else ""
                 _g_dedupe_key = (_cur_frame_hash, " ".join((ev.say_text or transcript).lower().split())[:120])
                 _need_visual_grounding = (
                     not anns
-                    and ev.needs_screen
+                    and bool(ev.needs_screen)
                     and bool(latest_bytes)
-                    and (ev.target_confident or _explicit_locate_intent)
                     and _g_dedupe_key not in _grounded_frame_keys
                 )
                 if _need_visual_grounding and not await request.is_disconnected():
@@ -3290,7 +3289,7 @@ async def ask_tutor_live_parallel(
     # Never ground unconfident non-locate turns; explicit locate requests always get bounded visual grounding.
     _asks_locate = bool(
         re.search(
-            r"(?i)(kaha|kahan|where|show|dikha|highlight|annotate|point|locate|click|tab|button|icon|menu|कहाँ|कहा|दिखा|हाइलाइट|बताओ|ક્યાં|બતાવ|હાઇલાઇટ)",
+            r"(?i)(kaha|kahan|where|show|dikha|highlight|mark|circle|outline|annotate|point|locate|click|tab|button|icon|menu|कहाँ|कहा|दिखा|हाइलाइट|बताओ|ક્યાં|બતાવ|હાઇલાઇટ)",
             f"{transcript} {answer}",
         )
     )
