@@ -157,3 +157,102 @@ async def localize_curriculum_plan(
             )
         )
     return plan.model_copy(update={"modules": updated_modules})
+
+
+async def localize_session_text(
+    sess: Any,
+    preferred_language: str,
+    settings: AppSettings,
+) -> Any:
+    """
+    Input:
+        sess (TeachingSession): Active teaching session whose compiled lesson text
+            needs to match the newly selected teaching language.
+        preferred_language (str): Target teaching language code (e.g. `hi-IN`, `gu-IN`, `en-IN`).
+        settings (AppSettings): Application settings supplying Sarvam credentials.
+
+    Processing:
+        1. Resolve target language configuration and return early if API key is missing.
+        2. Collect module title, lesson title, expected outcome, current tutor/learner
+           instructions, and each step's objective/instruction into one JSON payload.
+        3. Call `generate_sarvam_reasoning_response()` once at temperature 0.0 to
+           translate values into the target language and script while keeping IDs and
+           product/on-screen names readable.
+        4. Apply non-empty translated fields back onto `sess.compiled_lesson_context`
+           and `sess`, preserving progress and IDs.
+
+    Output:
+        TeachingSession: The mutated session with localized text (or unchanged on failure).
+    """
+    lang_cfg = resolve_language_config(preferred_language)
+    if settings.sarvam_api_key is None or not settings.sarvam_api_key.get_secret_value().strip():
+        return sess
+
+    ctx = getattr(sess, "compiled_lesson_context", None)
+    if ctx is None:
+        return sess
+
+    steps_in: dict[str, dict[str, str]] = {}
+    for st in getattr(ctx, "ordered_teaching_steps", []) or []:
+        steps_in[st.step_id] = {
+            "objective": str(st.objective or ""),
+            "instruction": str(st.instruction or ""),
+        }
+
+    source_payload = {
+        "module_title": str(getattr(ctx, "module_title", "") or ""),
+        "lesson_title": str(getattr(ctx, "lesson_title", "") or ""),
+        "expected_final_outcome": str(getattr(ctx, "expected_final_outcome", "") or ""),
+        "tutor_instruction": str(getattr(sess, "tutor_instruction", "") or ""),
+        "learner_speech": str(getattr(sess, "learner_speech", "") or ""),
+        "last_instruction": str(getattr(sess, "last_instruction", "") or ""),
+        "steps": steps_in,
+    }
+
+    lang_name = SUPPORTED_LANGUAGES.get(lang_cfg.teaching_language, {}).get(
+        "name", lang_cfg.teaching_language
+    )
+    system_prompt = (
+        f"You are a lesson translator. Translate every string value in the JSON into "
+        f"natural, learner-friendly {lang_name} using {lang_cfg.preferred_script} script. "
+        f"Keep all JSON keys/IDs unchanged. Keep software, app, product, and on-screen "
+        f"button or label names readable as they appear in the interface. Return ONLY valid JSON."
+    )
+    try:
+        raw, _latency = await generate_sarvam_reasoning_response(
+            settings=settings,
+            system_prompt=system_prompt,
+            user_prompt=json.dumps(source_payload, ensure_ascii=False),
+            max_tokens=1200,
+            timeout_seconds=12.0,
+            temperature=0.0,
+        )
+    except Exception:
+        return sess
+
+    translated = _extract_json_object(raw)
+    if not translated:
+        return sess
+
+    def _pick(key: str, current: str) -> str:
+        val = translated.get(key)
+        return val.strip() if isinstance(val, str) and val.strip() else current
+
+    ctx.module_title = _pick("module_title", ctx.module_title)
+    ctx.lesson_title = _pick("lesson_title", ctx.lesson_title)
+    ctx.expected_final_outcome = _pick("expected_final_outcome", ctx.expected_final_outcome)
+    sess.tutor_instruction = _pick("tutor_instruction", sess.tutor_instruction)
+    sess.learner_speech = _pick("learner_speech", sess.learner_speech)
+    sess.last_instruction = _pick("last_instruction", sess.last_instruction)
+
+    t_steps = translated.get("steps") if isinstance(translated.get("steps"), dict) else {}
+    for st in getattr(ctx, "ordered_teaching_steps", []) or []:
+        ts = t_steps.get(st.step_id)
+        if not isinstance(ts, dict):
+            continue
+        if isinstance(ts.get("objective"), str) and ts["objective"].strip():
+            st.objective = ts["objective"].strip()
+        if isinstance(ts.get("instruction"), str) and ts["instruction"].strip():
+            st.instruction = ts["instruction"].strip()
+
+    return sess

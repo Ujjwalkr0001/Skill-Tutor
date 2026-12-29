@@ -605,9 +605,14 @@ async def switch_session_language(session_id: str, body: SwitchLanguageRequest) 
         sess = SESSION_MANAGER.switch_teaching_language(session_id, target_lang)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    from backend.app.core.config import get_settings
+    from backend.app.modules.m12_checkpoint3.curriculum_localizer import localize_session_text
+
+    new_lang = sess.compiled_lesson_context.language_config.teaching_language
+    await localize_session_text(sess, new_lang, get_settings())
     print(
         f"[LANGUAGE SWITCH] session_id={sess.session_id} "
-        f"new_lang={sess.compiled_lesson_context.language_config.teaching_language} "
+        f"new_lang={new_lang} "
         f"script={sess.compiled_lesson_context.language_config.preferred_script}",
         flush=True,
     )

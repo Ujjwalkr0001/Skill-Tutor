@@ -9,7 +9,10 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from pydantic import BaseModel
 
-from backend.app.modules.m12_checkpoint3.curriculum_localizer import localize_curriculum_plan
+from backend.app.modules.m12_checkpoint3.curriculum_localizer import (
+    localize_curriculum_plan,
+    localize_session_text,
+)
 
 
 class _Step(BaseModel):
@@ -139,3 +142,104 @@ async def test_invalid_json_falls_back_safely() -> None:
     ):
         out = await localize_curriculum_plan(plan, "hi-IN", _fake_settings())
     assert out.modules[0].lessons[0].title == "basic spreadsheet operations"
+
+
+@pytest.mark.asyncio
+async def test_localize_session_text_updates_titles_steps_and_instruction() -> None:
+    step = SimpleNamespace(
+        step_id="S1",
+        objective="Identify the ribbon",
+        instruction="Look at the top bar.",
+    )
+    ctx = SimpleNamespace(
+        module_title="Foundations",
+        lesson_title="Interface Basics",
+        expected_final_outcome="Learner locates the ribbon.",
+        ordered_teaching_steps=[step],
+    )
+    sess = SimpleNamespace(
+        compiled_lesson_context=ctx,
+        tutor_instruction="Look at the top bar.",
+        learner_speech="Look at the top bar.",
+        last_instruction="Look at the top bar.",
+    )
+    fake_json = json.dumps(
+        {
+            "module_title": "પાયાની બાબતો",
+            "lesson_title": "ઈન્ટરફેસ પરિચય",
+            "expected_final_outcome": "શીખનાર રિબન શોધી શકે છે.",
+            "tutor_instruction": "ઉપરની પટ્ટી જુઓ.",
+            "learner_speech": "ઉપરની પટ્ટી જુઓ.",
+            "last_instruction": "ઉપરની પટ્ટી જુઓ.",
+            "steps": {
+                "S1": {
+                    "objective": "રિબન ઓળખો",
+                    "instruction": "ઉપરની પટ્ટી જુઓ.",
+                }
+            },
+        },
+        ensure_ascii=False,
+    )
+    with patch(
+        "backend.app.modules.m12_checkpoint3.curriculum_localizer.generate_sarvam_reasoning_response",
+        new_callable=AsyncMock,
+        return_value=(fake_json, 90.0),
+    ):
+        await localize_session_text(sess, "gu-IN", _fake_settings())
+
+    assert ctx.module_title == "પાયાની બાબતો"
+    assert ctx.lesson_title == "ઈન્ટરફેસ પરિચય"
+    assert ctx.expected_final_outcome == "શીખનાર રિબન શોધી શકે છે."
+    assert sess.tutor_instruction == "ઉપરની પટ્ટી જુઓ."
+    assert sess.learner_speech == "ઉપરની પટ્ટી જુઓ."
+    assert sess.last_instruction == "ઉપરની પટ્ટી જુઓ."
+    assert step.step_id == "S1"
+    assert step.objective == "રિબન ઓળખો"
+    assert step.instruction == "ઉપરની પટ્ટી જુઓ."
+
+
+@pytest.mark.asyncio
+async def test_localize_session_text_translates_back_to_english() -> None:
+    step = SimpleNamespace(
+        step_id="S1",
+        objective="રિબન ઓળખો",
+        instruction="ઉપરની પટ્ટી જુઓ.",
+    )
+    ctx = SimpleNamespace(
+        module_title="પાયાની બાબતો",
+        lesson_title="ઈન્ટરફેસ પરિચય",
+        expected_final_outcome="શીખનાર રિબન શોધી શકે છે.",
+        ordered_teaching_steps=[step],
+    )
+    sess = SimpleNamespace(
+        compiled_lesson_context=ctx,
+        tutor_instruction="ઉપરની પટ્ટી જુઓ.",
+        learner_speech="ઉપરની પટ્ટી જુઓ.",
+        last_instruction="ઉપરની પટ્ટી જુઓ.",
+    )
+    fake_json = json.dumps(
+        {
+            "module_title": "Foundations",
+            "lesson_title": "Interface Basics",
+            "expected_final_outcome": "Learner locates the ribbon.",
+            "tutor_instruction": "Look at the top bar.",
+            "learner_speech": "Look at the top bar.",
+            "last_instruction": "Look at the top bar.",
+            "steps": {
+                "S1": {
+                    "objective": "Identify the ribbon",
+                    "instruction": "Look at the top bar.",
+                }
+            },
+        }
+    )
+    with patch(
+        "backend.app.modules.m12_checkpoint3.curriculum_localizer.generate_sarvam_reasoning_response",
+        new_callable=AsyncMock,
+        return_value=(fake_json, 80.0),
+    ) as mock_llm:
+        await localize_session_text(sess, "en-IN", _fake_settings())
+
+    mock_llm.assert_awaited_once()
+    assert ctx.lesson_title == "Interface Basics"
+    assert step.instruction == "Look at the top bar."
