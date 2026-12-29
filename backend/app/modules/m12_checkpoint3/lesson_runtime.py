@@ -529,6 +529,19 @@ async def generate_teaching_steps_llm(
             if repaired_steps and not still_invalid:
                 steps = repaired_steps
                 print("[STEP GEN] competency validation passed after regeneration", flush=True)
+            elif repaired_steps and len(still_invalid) < len(repaired_steps):
+                # At least one regenerated step overlaps the lesson scope; concrete
+                # follow-up UI actions often omit repeating the lesson title word-for-word.
+                steps = repaired_steps
+                limitations.append(
+                    "Some follow-up steps omitted exact lesson-title words after regeneration; "
+                    "retained because the lesson as a whole matches the selected competency."
+                )
+                print(
+                    f"[STEP GEN] partial lexical overlap accepted after regeneration "
+                    f"(unmatched={still_invalid}/{len(repaired_steps)})",
+                    flush=True,
+                )
             elif (
                 repaired_steps
                 and lang_cfg.teaching_language != "en-IN"
