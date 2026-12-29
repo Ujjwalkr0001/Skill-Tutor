@@ -181,7 +181,11 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
         providers.provider_mode,
         "sarvam-105b-conversations" if has_sarvam else "fallback",
         "saaras:v4" if has_sarvam else "unconfigured",
-        "bulbul:v3" if has_sarvam else "unconfigured",
+        (
+            f"bulbul:v4-flash (stream) / {settings.sarvam_tts_model} (rest)"
+            if has_sarvam
+            else "unconfigured"
+        ),
     )
 
     try:
