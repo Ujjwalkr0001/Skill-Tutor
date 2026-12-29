@@ -411,15 +411,15 @@ class SkillPrepCache:
             # Never reuse entries for a different proficiency level on semantic match (HV-015).
             if cached_prof_chk and cached_prof_chk != req_prof:
                 continue
-            # Require topic token match so e.g. "canva" never matches cached "excel" (HV-015).
+            # Require exact canonical topic token-set equality so e.g. "canva" never
+            # matches "excel", "Microsoft Word" never matches "Microsoft Excel", and
+            # "Excel charts" never matches "Excel" (HV-015).
             cached_topic_text = f"{meta.get('target_skill', '')} {meta.get('normalized_goal', '')}".lower()
             cached_tokens = {
                 tok for tok in re.findall(r"[a-z0-9]+", cached_topic_text)
                 if len(tok) >= 2 and tok not in _STOP
             }
-            if req_tokens and cached_tokens and not (req_tokens & cached_tokens):
-                continue
-            if bool(req_tokens) != bool(cached_tokens):
+            if not req_tokens or req_tokens != cached_tokens:
                 continue
             vec = meta.get("embedding")
             if not isinstance(vec, list):

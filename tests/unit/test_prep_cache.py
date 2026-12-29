@@ -171,6 +171,45 @@ async def test_semantic_rejects_different_topic_and_missing_language(tmp_path: P
         assert missing_lang.status == "MISS"
 
 
+async def test_semantic_rejects_sibling_products_and_subtopics(tmp_path: Path) -> None:
+    """
+    HV-015 regression:
+    - Cached "Microsoft Excel" must NOT be reused for "Microsoft Word" or "Microsoft PowerPoint".
+    - Cached "Excel charts" must NOT be reused for "Excel".
+    """
+    cache = SkillPrepCache(tmp_path)
+    with patch(
+        "backend.app.modules.m12_checkpoint3.prep_cache._embed_goal_optional",
+        new=AsyncMock(return_value=[0.9, 0.1, 0.0]),
+    ):
+        await cache.save(
+            "Microsoft Excel",
+            "beginner",
+            False,
+            _sample_payload(),
+            preferred_language="en-IN",
+        )
+        assert (
+            await cache.lookup("Microsoft Word", "l2", "en-IN", "beginner", False)
+        ).status == "MISS"
+        assert (
+            await cache.lookup("Microsoft PowerPoint", "l2", "en-IN", "beginner", False)
+        ).status == "MISS"
+
+        charts_payload = _sample_payload()
+        charts_payload["curriculum"]["target_skill"] = "Excel charts"
+        await cache.save(
+            "Excel charts",
+            "beginner",
+            False,
+            charts_payload,
+            preferred_language="hi-IN",
+        )
+        assert (
+            await cache.lookup("Excel", "l2", "hi-IN", "beginner", False)
+        ).status == "MISS"
+
+
 async def test_incomplete_and_deleted_artifact_invalidation(tmp_path: Path) -> None:
     """
     Input:
