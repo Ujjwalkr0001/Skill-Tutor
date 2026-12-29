@@ -1899,6 +1899,7 @@ async def ask_live_tutor_stream(
         Edge Cases Considered:
             - Never yields `fallback_allowed=True` after partial speech delivery.
         """
+        nonlocal audio_bytes, latest_bytes
         if not latest_bytes:
             flight.record(session_id, client_turn_id, "capture_required", reason="no_captured_frame", endpoint="ask-live-stream")
             yield _sse({"type": "error", "detail": "screen_capture_required", "fallback_allowed": False})
