@@ -184,6 +184,14 @@ class BrowserScreenTutor {
       this.speechStartedAt = now;
       this.silenceAt = 0;
       this.startFrame = this.frame().catch(() => null);
+      // Warm prefetch cache event-driven while learner is speaking (zero polling!).
+      this.startFrame.then(frame => {
+        if (!frame || !this.sessionId) return;
+        const pfd = new FormData();
+        pfd.append("session_id", this.sessionId);
+        pfd.append("screenshot", frame, "prefetch.jpg");
+        fetch("/api/v1/demo/prefetch-screen", { method: "POST", body: pfd }).catch(() => {});
+      });
       const pieces = [];
       const recorder = new MediaRecorder(this.micStream);
       this.recorder = recorder;

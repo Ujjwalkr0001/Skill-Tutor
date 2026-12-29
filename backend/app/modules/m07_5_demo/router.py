@@ -1856,7 +1856,13 @@ async def ask_live_tutor_stream(
                     if os.getenv("LOW_MEMORY_MODE", "").lower() == "true":
                         fresh_boxes, fresh_ocr_ms = [], 0.0
                     else:
-                        fresh_boxes, fresh_ocr_ms = await extract_word_boxes_fast(latest_bytes)
+                        try:
+                            fresh_boxes, fresh_ocr_ms = await asyncio.wait_for(
+                                extract_word_boxes_fast(latest_bytes), timeout=3.0
+                            )
+                        except asyncio.TimeoutError:
+                            fresh_boxes, fresh_ocr_ms = [], 3000.0
+                            print(f"[{_ts()}] [STREAM OCR TIMEOUT] skipped after 3000ms to protect TTFA", flush=True)
                     fresh_boxes = filter_overlay_boxes(fresh_boxes, _parse_overlay_regions(overlay_rect))
                     fresh_map, fresh_text = build_indexed_word_boxes(fresh_boxes, max_items=220)
                     cached_pf = (
@@ -2143,14 +2149,23 @@ async def ask_live_tutor_stream(
                     first_tts_start_t = time.perf_counter()
                 selected_ids = ev.target_ids if ev.needs_screen else []
                 anns = await _build_anns(selected_ids, ev.target_confident)
-                if (
+                import re as _re_intent
+                _explicit_locate_intent = bool(
+                    _re_intent.search(
+                        r"(?i)(kaha|kahan|where|show|dikha|highlight|annotate|point|locate|click|find|box|arrow|कहाँ|कहा|दिखा|हाइलाइट|बताओ|ક્યાં|બતાવ|હાઇલાઇટ)",
+                        transcript,
+                    )
+                )
+                # Separate intent from OCR confidence: when learner explicitly asks to locate/highlight
+                # (or model is confident) and OCR gave no boxes, run bounded visual grounding on current frame.
+                _need_visual_grounding = (
                     not anns
                     and ev.needs_screen
-                    and ev.target_confident
                     and latest_bytes
-                    and _os.getenv("LOW_MEMORY_MODE", "").lower() == "true"
-                    and not await request.is_disconnected()
-                ):
+                    and (ev.target_confident or _explicit_locate_intent)
+                    and (_os.getenv("LOW_MEMORY_MODE", "").lower() == "true" or not id_map)
+                )
+                if _need_visual_grounding and not await request.is_disconnected():
                     from backend.app.providers.sarvam.gemma_vision_provider import (
                         SarvamGemmaVisionProvider,
                     )
