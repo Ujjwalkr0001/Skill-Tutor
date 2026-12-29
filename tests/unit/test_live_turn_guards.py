@@ -73,3 +73,43 @@ def test_stream_parser_suppresses_duplicate_plaintext_and_jsonl_speech() -> None
     assert len(events) == 1
     assert events[0].say_text == "हाँ, मेरी आवाज़ सुनाई दे रही है।"
 
+
+def test_validate_grounding_box_contract_for_gpu_direct() -> None:
+    from backend.app.modules.m07_10_visual_teaching.box_snapper import (
+        validate_grounding_box,
+    )
+
+    # Valid box on matching current frame passes.
+    assert (
+        validate_grounding_box(
+            [0.10, 0.20, 0.30, 0.28],
+            "GEMMA_GPU_DIRECT",
+            label="Insert",
+            frame_hash="abc123",
+            expected_frame_hash="abc123",
+        )
+        == "GROUNDED"
+    )
+    # Stale frame is rejected.
+    assert (
+        validate_grounding_box(
+            [0.10, 0.20, 0.30, 0.28],
+            "GEMMA_GPU_DIRECT",
+            label="Insert",
+            frame_hash="old_hash",
+            expected_frame_hash="new_hash",
+        )
+        == "STALE_OBSERVATION"
+    )
+    # Inverted or out-of-range coordinates are rejected.
+    assert (
+        validate_grounding_box([0.5, 0.2, 0.3, 0.4], "GEMMA_GPU_DIRECT", label="Insert")
+        == "INVALID_COORDINATES"
+    )
+    assert (
+        validate_grounding_box([0.1, 0.2, 1.4, 0.4], "GEMMA_GPU_DIRECT", label="Insert")
+        == "INVALID_COORDINATES"
+    )
+    # NONE source is rejected.
+    assert validate_grounding_box([0.1, 0.2, 0.3, 0.4], "NONE", label="Insert") != "GROUNDED"
+

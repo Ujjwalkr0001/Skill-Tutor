@@ -2024,6 +2024,7 @@ async def ask_live_tutor_stream(
             llm_tts_overlap_ms = 0.0
             phrases_out: list[str] = []
             all_anns: list[dict[str, object]] = []
+            _grounded_frame_keys: set[tuple[str, str]] = set()
             lang_switched = False
             asked_this_turn: set[str] = set()
             completed_cleanly = False
@@ -2157,19 +2158,22 @@ async def ask_live_tutor_stream(
                     )
                 )
                 # Separate intent from OCR confidence: when learner explicitly asks to locate/highlight
-                # (or model is confident) and OCR gave no boxes, run bounded visual grounding on current frame.
+                # (or model is confident) and OCR gave no grounded boxes, run bounded visual grounding
+                # in BOTH normal and LOW_MEMORY_MODE (non-empty OCR != target localized).
+                _cur_frame_hash = hashlib.sha256(latest_bytes).hexdigest()[:16] if latest_bytes else ""
+                _g_dedupe_key = (_cur_frame_hash, " ".join((ev.say_text or transcript).lower().split())[:120])
                 _need_visual_grounding = (
                     not anns
                     and ev.needs_screen
-                    and latest_bytes
+                    and bool(latest_bytes)
                     and (ev.target_confident or _explicit_locate_intent)
-                    and (_os.getenv("LOW_MEMORY_MODE", "").lower() == "true" or not id_map)
+                    and _g_dedupe_key not in _grounded_frame_keys
                 )
                 if _need_visual_grounding and not await request.is_disconnected():
+                    _grounded_frame_keys.add(_g_dedupe_key)
                     from backend.app.providers.sarvam.gemma_vision_provider import (
                         SarvamGemmaVisionProvider,
                     )
-                    _cur_frame_hash = hashlib.sha256(latest_bytes).hexdigest()[:16]
                     _gemma_loc = SarvamGemmaVisionProvider(settings=settings)
                     try:
                         _loc_label, _loc_box, _loc_ms = await _gemma_loc.locate_target_box_direct(
@@ -3282,52 +3286,59 @@ async def ask_tutor_live_parallel(
 
     llm_ms = vision_ms
 
-    # Fast Sarvam GPU box grounding when local OCR produced no boxes (e.g. Render free tier).
-    # Never ground/highlight when the structured reply explicitly marked target_confident=False.
-    _target_unconfident = ped_decision is not None and not ped_decision.target_confident
-    if not selected_boxes and latest_bytes and answer and not _target_unconfident:
-        import os as _os
-        import re as _re_loc
-
-        _low_mem_box = _os.getenv("LOW_MEMORY_MODE", "").lower() == "true"
-        _asks_locate = bool(
-            _re_loc.search(
-                r"(?i)(kaha|kahan|where|show|dikha|highlight|annotate|point|click|tab|button|icon|menu|कहाँ|कहा|दिखा|बताओ)",
-                f"{transcript} {answer}",
-            )
+    # Fast Sarvam GPU box grounding when OCR produced no grounded boxes (normal & LOW_MEMORY_MODE).
+    # Never ground unconfident non-locate turns; explicit locate requests always get bounded visual grounding.
+    _asks_locate = bool(
+        re.search(
+            r"(?i)(kaha|kahan|where|show|dikha|highlight|annotate|point|locate|click|tab|button|icon|menu|कहाँ|कहा|दिखा|हाइलाइट|बताओ|ક્યાં|બતાવ|હાઇલાઇટ)",
+            f"{transcript} {answer}",
         )
-        if _low_mem_box and _asks_locate:
-            _gemma_loc = SarvamGemmaVisionProvider(settings=settings)
-            try:
-                _loc_label, _loc_box, _loc_ms = await _gemma_loc.locate_target_box_direct(
-                    image_bytes=latest_bytes,
-                    user_question=transcript,
-                    tutor_reply=answer,
-                    timeout_seconds=8.0,
+    )
+    _target_unconfident = ped_decision is not None and not ped_decision.target_confident
+    if not selected_boxes and latest_bytes and answer and (_asks_locate or not _target_unconfident):
+        _gemma_loc = SarvamGemmaVisionProvider(settings=settings)
+        try:
+            _loc_label, _loc_box, _loc_ms = await _gemma_loc.locate_target_box_direct(
+                image_bytes=latest_bytes,
+                user_question=transcript,
+                tutor_reply=answer,
+                timeout_seconds=6.0,
+            )
+            box_ms = round(box_ms + _loc_ms, 2)
+            _cur_hash = hashlib.sha256(latest_bytes).hexdigest()[:16]
+            if (
+                _loc_box is not None
+                and _loc_label
+                and validate_grounding_box(
+                    _loc_box,
+                    "GEMMA_GPU_DIRECT",
+                    label=_loc_label,
+                    frame_hash=_cur_hash,
+                    expected_frame_hash=_cur_hash,
                 )
-                box_ms = round(box_ms + _loc_ms, 2)
-                if _loc_box is not None and _loc_label:
-                    selected_boxes = [
-                        {"id": "GEMMA_1", "label": _loc_label, "bbox": _loc_box}
-                    ]
-                    snap_status = "GEMMA_GPU_DIRECT"
-                    print(
-                        f"[{_ts()}] [GEMMA GPU BOX] label={_loc_label!r} "
-                        f"box={_loc_box} ms={_loc_ms}",
-                        flush=True,
-                    )
-                else:
-                    print(
-                        f"[{_ts()}] [GEMMA GPU BOX] label=NONE ms={_loc_ms}",
-                        flush=True,
-                    )
-            except Exception as _loc_exc:
+                == "GROUNDED"
+            ):
+                selected_boxes = [
+                    {"id": "GEMMA_1", "label": _loc_label, "bbox": _loc_box}
+                ]
+                snap_status = "GEMMA_GPU_DIRECT"
                 print(
-                    f"[{_ts()}] [GEMMA GPU BOX ERROR] {type(_loc_exc).__name__}: {_loc_exc}",
+                    f"[{_ts()}] [GEMMA GPU BOX] label={_loc_label!r} "
+                    f"box={_loc_box} ms={_loc_ms}",
                     flush=True,
                 )
-            finally:
-                await _gemma_loc.close()
+            else:
+                print(
+                    f"[{_ts()}] [GEMMA GPU BOX] label=NONE ms={_loc_ms}",
+                    flush=True,
+                )
+        except Exception as _loc_exc:
+            print(
+                f"[{_ts()}] [GEMMA GPU BOX ERROR] {type(_loc_exc).__name__}: {_loc_exc}",
+                flush=True,
+            )
+        finally:
+            await _gemma_loc.close()
 
     # Step 3: Build validated annotations (exact OCR or Gemma 4 GPU direct grounding)
     annotations: list[dict[str, object]] = []
