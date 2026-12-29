@@ -2104,10 +2104,11 @@ async def ask_live_tutor_stream(
                         norm_stt = _norm_lang(det_lang)
                         if norm_stt in _SUPPORTED_LANGS:
                             cand = norm_stt
+                    # Explicit UI selection (language_locked=True) always wins over STT/LLM guesses.
                     if (
                         cand
                         and cand != effective_lang
-                        and (not active_lang_cfg.language_locked or llm_lk in {"LOCK", "UNLOCK"})
+                        and not active_lang_cfg.language_locked
                     ):
                         if cp3_sess is not None:
                             cp3_sess = _CP3_SESSIONS.switch_teaching_language(session_id, cand)
@@ -2118,7 +2119,7 @@ async def ask_live_tutor_stream(
                         effective_lang = cand
                     if llm_lk == "LOCK":
                         active_lang_cfg.language_locked = True
-                    elif llm_lk == "UNLOCK":
+                    elif llm_lk == "UNLOCK" and not active_lang_cfg.language_locked:
                         active_lang_cfg.language_locked = False
                     if ev.reply_style and ev.reply_style.upper() != "KEEP":
                         active_lang_cfg.current_style = ev.reply_style.lower()
