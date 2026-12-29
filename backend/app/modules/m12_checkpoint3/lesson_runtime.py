@@ -447,31 +447,35 @@ async def generate_teaching_steps_llm(
         steps: list[CompiledTeachingStep] = []
         prefix = f"{lesson.lesson_id}_s"
         for idx, it in enumerate(raw_items[:5]):
-            sid = f"{prefix}{idx + 1}"
-            required = (
-                "objective", "instruction", "required_action", "visible_target_description",
-                "expected_pre_state", "expected_post_state", "observable_completion_conditions",
-            )
-            if any(not it.get(field) for field in required):
-                raise ValueError(f"Generated step {idx + 1} lacks a checkable field.")
-            post = str(it["expected_post_state"]).strip()
+            sid = f"{prefix}{len(steps) + 1}"
+            obj_val = str(it.get("objective") or "").strip()
+            inst_val = str(it.get("instruction") or "").strip()
+            act_val = str(it.get("required_action") or "").strip()
+            if not obj_val or not inst_val or not act_val:
+                continue
             conds = [
                 str(x).strip()
                 for x in (it.get("observable_completion_conditions") or [])
                 if str(x).strip()
             ]
+            post = str(it.get("expected_post_state") or obj_val).strip()
+            pre = str(it.get("expected_pre_state") or "Before performing this step.").strip()
+            vis = str(it.get("visible_target_description") or act_val).strip()
             if not conds:
-                raise ValueError(f"Generated step {idx + 1} has no completion criterion.")
+                if post:
+                    conds = [post]
+                else:
+                    continue
             steps.append(
                 CompiledTeachingStep(
                     step_id=sid,
-                    step_index=idx + 1,
-                    objective=str(it["objective"]).strip(),
-                    instruction=str(it["instruction"]).strip(),
-                    required_action=str(it["required_action"]).strip(),
-                    visible_target_description=str(it["visible_target_description"]).strip(),
+                    step_index=len(steps) + 1,
+                    objective=obj_val,
+                    instruction=inst_val,
+                    required_action=act_val,
+                    visible_target_description=vis,
                     reference_evidence=lesson.source_candidate_ids[:2],
-                    expected_pre_state=str(it["expected_pre_state"]).strip(),
+                    expected_pre_state=pre,
                     expected_post_state=post,
                     observable_completion_conditions=conds,
                     perception_capabilities=perc,
@@ -482,6 +486,8 @@ async def generate_teaching_steps_llm(
                     next_step_id=None,
                 )
             )
+        if not steps:
+            raise ValueError("Generated lesson has no checkable steps.")
         for idx in range(len(steps) - 1):
             steps[idx].next_step_id = steps[idx + 1].step_id
         return steps

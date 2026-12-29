@@ -410,6 +410,10 @@ async def start_selected_lesson(req: StartLessonRequest) -> dict[str, Any]:
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
+        print(
+            f"[LESSON START 503] curriculum={req.curriculum_id} lesson={req.lesson_id} error={exc}",
+            flush=True,
+        )
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     sess = SESSION_MANAGER.create_session(ctx)
