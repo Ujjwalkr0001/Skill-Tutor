@@ -2969,9 +2969,31 @@ async def ask_tutor_live_parallel(
             if not ped_decision.spoken_reply and raw_fast.lstrip().startswith(("{", "```")):
                 flight.record(session_id, client_turn_id, "parser_failure", reason="empty_or_invalid_structured_speech", raw_response=raw_fast)
             flight.record(session_id, client_turn_id, "parser_fields", speech=ped_decision.spoken_reply, target_ids=[item.get("id") for item in ped_decision.selected_boxes], action=ped_decision.action.value, intent=ped_decision.intent.value)
-            answer = ped_decision.spoken_reply
-            selected_boxes = ped_decision.selected_boxes
-            snap_status = ped_decision.snap_status
+            if len(ped_decision.steps) > 1:
+                answer = " ".join(st.say for st in ped_decision.steps if st.say).strip()
+                merged_boxes: list[dict[str, object]] = []
+                seen_ids: set[str] = set()
+                for st in ped_decision.steps:
+                    for item in st.selected_boxes:
+                        bid = str(item.get("id") or "")
+                        if bid and bid in seen_ids:
+                            continue
+                        if bid:
+                            seen_ids.add(bid)
+                        merged_boxes.append(item)
+                selected_boxes = merged_boxes
+                snap_status = (
+                    "HIT"
+                    if merged_boxes
+                    else next(
+                        (st.snap_status for st in ped_decision.steps if st.snap_status != "MISS"),
+                        ped_decision.snap_status,
+                    )
+                )
+            else:
+                answer = ped_decision.spoken_reply
+                selected_boxes = ped_decision.selected_boxes
+                snap_status = ped_decision.snap_status
             box_ms = round((time.perf_counter() - t_box) * 1000, 2)
             vision_mode = f"PREFETCH_HIT+105B({fast_ms}ms)"
             print(

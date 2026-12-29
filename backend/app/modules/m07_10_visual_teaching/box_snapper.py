@@ -48,7 +48,8 @@ async def extract_word_boxes_fast(
         fh = float(max(1, img.height))
         result = await winocr.recognize_pil(img, lang=lang)
     except Exception:
-        return [], round((time.perf_counter() - t0) * 1000, 1)
+        # Cross-platform fallback for Linux/Render where Windows.Media.Ocr is unavailable.
+        return await asyncio.to_thread(_extract_word_boxes_rapidocr, image_bytes, t0)
 
     boxes: list[dict[str, Any]] = []
     for line in result.lines:
@@ -84,6 +85,55 @@ async def extract_word_boxes_fast(
                     "ny2": max(0.0, min(1.0, ly2 / fh)),
                 }
             )
+    return boxes, round((time.perf_counter() - t0) * 1000, 1)
+
+
+def _extract_word_boxes_rapidocr(
+    image_bytes: bytes,
+    t0: float,
+) -> tuple[list[dict[str, Any]], float]:
+    """Extract normalized word/line boxes via the shared CPU-tuned RapidOCR engine."""
+    try:
+        import numpy as np
+
+        from backend.app.modules.m07_5_demo.screen_observer import _get_ocr_engine
+
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        fw = float(max(1, img.width))
+        fh = float(max(1, img.height))
+        engine = _get_ocr_engine()
+        res, _ = engine(np.asarray(img))
+    except Exception:
+        return [], round((time.perf_counter() - t0) * 1000, 1)
+
+    boxes: list[dict[str, Any]] = []
+    for item in res or []:
+        if not item or len(item) < 2:
+            continue
+        quad, text_raw = item[0], item[1]
+        text = str(text_raw or "").strip()
+        if not text or not quad:
+            continue
+        try:
+            xs = [float(pt[0]) for pt in quad]
+            ys = [float(pt[1]) for pt in quad]
+        except Exception:
+            continue
+        lx1 = max(0.0, min(1.0, min(xs) / fw))
+        ly1 = max(0.0, min(1.0, min(ys) / fh))
+        lx2 = max(0.0, min(1.0, max(xs) / fw))
+        ly2 = max(0.0, min(1.0, max(ys) / fh))
+        if lx2 <= lx1 or ly2 <= ly1:
+            continue
+        boxes.append(
+            {
+                "text": text,
+                "nx1": lx1,
+                "ny1": ly1,
+                "nx2": lx2,
+                "ny2": ly2,
+            }
+        )
     return boxes, round((time.perf_counter() - t0) * 1000, 1)
 
 
