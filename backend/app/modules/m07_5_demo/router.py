@@ -64,6 +64,28 @@ _LAST_ANNOTATED_TARGET: dict[str, dict[str, object]] = {}
 _PREFETCH_TASKS: dict[str, asyncio.Task[tuple[str, list[dict[str, object]], float, float]]] = {}
 _PLAYBACK_ACKS: dict[str, dict[str, object]] = {}
 _STT_WS_SESSIONS: set[str] = set()
+_STT_WS_CONNS: dict[str, WebSocket] = {}
+
+
+def _protected_live_sessions() -> set[str]:
+    """
+    Input:
+        None (inspects active `_PREFETCH_TASKS` and `_STREAM_DELIVERY`).
+    Processing:
+        Collect session IDs that currently have an in-flight prefetch/grounding task
+        or an active pending playback delivery record.
+    Output:
+        set[str]: Session IDs that must not be evicted by `_prune_live_caches()`.
+    Edge Cases Considered:
+        - Safe if `_STREAM_DELIVERY` has not yet been initialized.
+    """
+    protected = {sid for sid, task in _PREFETCH_TASKS.items() if not task.done()}
+    stream_deliv = globals().get("_STREAM_DELIVERY")
+    if isinstance(stream_deliv, dict):
+        for key in stream_deliv:
+            if isinstance(key, tuple) and len(key) >= 1 and key[0]:
+                protected.add(str(key[0]))
+    return protected
 
 
 def _prune_live_caches() -> None:
@@ -72,22 +94,23 @@ def _prune_live_caches() -> None:
         None (operates on module-level live tutor cache dictionaries).
     Processing:
         1. Evict prefetch cache entries (and matching luma fingerprints) older than
-           `_PREFETCH_EVICT_AGE_S`.
+           `_PREFETCH_EVICT_AGE_S`, skipping sessions with in-flight tasks or active
+           playback delivery.
         2. Drop completed or cancelled prefetch tasks from `_PREFETCH_TASKS`.
         3. Enforce FIFO entry cap `_MAX_LIVE_CACHE_ENTRIES` across live session caches
-           (`_PREFETCH_CACHE`, `_PREFETCH_LUMA`, `_LAST_ANNOTATED_TARGET`,
-           `_PLAYBACK_ACKS`, `_FREEFORM_LANG_STATE`).
+           without evicting protected active sessions.
     Output:
         None.
     Edge Cases Considered:
-        - Safe if `_FREEFORM_LANG_STATE` has not yet been initialized.
-        - Never cancels active in-flight tasks or evicts newer entries ahead of older ones.
+        - Safe if `_FREEFORM_LANG_STATE` or `_STREAM_DELIVERY` has not yet been initialized.
+        - Never cancels active in-flight tasks or removes active playback state.
     """
     now_mono = time.monotonic()
+    protected = _protected_live_sessions()
     stale_pf = [
         sid
         for sid, entry in _PREFETCH_CACHE.items()
-        if not entry or (now_mono - float(entry[0])) > _PREFETCH_EVICT_AGE_S
+        if sid not in protected and (not entry or (now_mono - float(entry[0])) > _PREFETCH_EVICT_AGE_S)
     ]
     for sid in stale_pf:
         _PREFETCH_CACHE.pop(sid, None)
@@ -107,9 +130,36 @@ def _prune_live_caches() -> None:
     if isinstance(ff_store, dict):
         bounded_caches.append(ff_store)
     for cache in bounded_caches:
-        while len(cache) > _MAX_LIVE_CACHE_ENTRIES:
-            oldest_key = next(iter(cache))
-            cache.pop(oldest_key, None)
+        if len(cache) <= _MAX_LIVE_CACHE_ENTRIES:
+            continue
+        evictable = [k for k in cache if k not in protected]
+        overflow = len(cache) - _MAX_LIVE_CACHE_ENTRIES
+        for key in evictable[:overflow]:
+            cache.pop(key, None)
+
+
+def _cancel_session_deliveries(session_id: str) -> None:
+    """
+    Input:
+        session_id (str): Session identifier whose pending delivery timers should stop.
+    Processing:
+        Pop every `_STREAM_DELIVERY` entry for `session_id` and cancel its expiry timer.
+    Output:
+        None.
+    Edge Cases Considered:
+        - Safe if `_STREAM_DELIVERY` is absent or an entry has no timer handle.
+    """
+    stream_deliv = globals().get("_STREAM_DELIVERY")
+    if not isinstance(stream_deliv, dict):
+        return
+    stale_keys = [k for k in stream_deliv if isinstance(k, tuple) and len(k) >= 1 and k[0] == session_id]
+    for k in stale_keys:
+        entry = stream_deliv.pop(k, None)
+        if isinstance(entry, dict):
+            timer = entry.get("expiry")
+            if timer is not None:
+                with contextlib.suppress(Exception):
+                    timer.cancel()
 
 
 def cleanup_live_session_state(session_id: str) -> None:
@@ -118,21 +168,25 @@ def cleanup_live_session_state(session_id: str) -> None:
         session_id (str): Identifier of the session being stopped or reset.
     Processing:
         1. Cancel any active prefetch task belonging to `session_id`.
-        2. Remove `session_id` from all live per-session caches (`_PREFETCH_CACHE`,
-           `_PREFETCH_LUMA`, `_LAST_ANNOTATED_TARGET`, `_PLAYBACK_ACKS`,
-           `_FREEFORM_LANG_STATE`, `_STT_WS_SESSIONS`).
-        3. Drop any pending `_STREAM_DELIVERY` records keyed by `session_id`.
+        2. Schedule closing any tracked STT WebSocket if an event loop is running.
+        3. Cancel `_STREAM_DELIVERY` expiry timers and drop pending delivery records.
+        4. Remove `session_id` from all live per-session caches.
     Output:
         None.
     Edge Cases Considered:
         - No-op when `session_id` is empty or absent from caches.
-        - Safe to call outside an active event loop when cancelling a task object.
+        - Prefer `cleanup_live_session_state_async()` in async handlers so tasks and
+          WebSockets are awaited cleanly.
     """
     if not session_id:
         return
     task = _PREFETCH_TASKS.pop(session_id, None)
     if task is not None and not task.done():
         task.cancel()
+    ws = _STT_WS_CONNS.pop(session_id, None)
+    if ws is not None:
+        with contextlib.suppress(RuntimeError):
+            asyncio.get_running_loop().create_task(ws.close())
     _PREFETCH_CACHE.pop(session_id, None)
     _PREFETCH_LUMA.pop(session_id, None)
     _LAST_ANNOTATED_TARGET.pop(session_id, None)
@@ -141,11 +195,43 @@ def cleanup_live_session_state(session_id: str) -> None:
     ff_store = globals().get("_FREEFORM_LANG_STATE")
     if isinstance(ff_store, dict):
         ff_store.pop(session_id, None)
-    stream_deliv = globals().get("_STREAM_DELIVERY")
-    if isinstance(stream_deliv, dict):
-        stale_keys = [k for k in stream_deliv if isinstance(k, tuple) and len(k) >= 1 and k[0] == session_id]
-        for k in stale_keys:
-            stream_deliv.pop(k, None)
+    _cancel_session_deliveries(session_id)
+
+
+async def cleanup_live_session_state_async(session_id: str) -> None:
+    """
+    Input:
+        session_id (str): Identifier of the session being stopped or reset.
+    Processing:
+        1. Cancel and await any active prefetch task belonging to `session_id`.
+        2. Close and await any active STT WebSocket connection for `session_id`.
+        3. Cancel pending `_STREAM_DELIVERY` expiry timers and remove all per-session state.
+    Output:
+        None.
+    Edge Cases Considered:
+        - Suppresses cancellation and already-closed WebSocket errors cleanly.
+        - No-op when `session_id` is empty.
+    """
+    if not session_id:
+        return
+    task = _PREFETCH_TASKS.pop(session_id, None)
+    if task is not None:
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    ws = _STT_WS_CONNS.pop(session_id, None)
+    if ws is not None:
+        with contextlib.suppress(Exception):
+            await ws.close()
+    _PREFETCH_CACHE.pop(session_id, None)
+    _PREFETCH_LUMA.pop(session_id, None)
+    _LAST_ANNOTATED_TARGET.pop(session_id, None)
+    _PLAYBACK_ACKS.pop(session_id, None)
+    _STT_WS_SESSIONS.discard(session_id)
+    ff_store = globals().get("_FREEFORM_LANG_STATE")
+    if isinstance(ff_store, dict):
+        ff_store.pop(session_id, None)
+    _cancel_session_deliveries(session_id)
 
 
 def _write_latency_event(session_id: str, turn_id: str, event: str, **fields: object) -> None:
@@ -193,6 +279,7 @@ async def realtime_stt_proxy(websocket: WebSocket, session_id: str) -> None:
     """Proxy one browser session to Saaras v4 Realtime with REST fallback in the caller."""
     await websocket.accept()
     _STT_WS_SESSIONS.add(session_id)
+    _STT_WS_CONNS[session_id] = websocket
     try:
         from backend.app.core.config import get_settings
 
@@ -236,6 +323,8 @@ async def realtime_stt_proxy(websocket: WebSocket, session_id: str) -> None:
         with contextlib.suppress(Exception):
             await websocket.send_json({"event": "error", "is_fatal": False, "message": type(exc).__name__})
     finally:
+        if _STT_WS_CONNS.get(session_id) is websocket:
+            _STT_WS_CONNS.pop(session_id, None)
         _STT_WS_SESSIONS.discard(session_id)
 
 
@@ -1776,6 +1865,8 @@ async def ask_live_tutor_stream(
     flight.record(session_id, client_turn_id, "trigger", trigger="mic", endpoint="/api/v1/demo/ask-live-stream", frame_source="end" if end_bytes else "start" if start_bytes else "none", frame_bytes=len(latest_bytes))
     _write_diag_frame(session_id, client_turn_id, "start", start_bytes)
     _write_diag_frame(session_id, client_turn_id, "end", end_bytes)
+    start_bytes = b""
+    end_bytes = b""
 
     def _sse(event_obj: dict[str, object]) -> str:
         """
@@ -1872,6 +1963,7 @@ async def ask_live_tutor_stream(
                 )
                 print(f"[{_ts()}] [STT] path=rest_fallback", flush=True)
                 flight.record(session_id, client_turn_id, "stt", path="rest_fallback", reason="no_confirmed_realtime_transcript", final_transcript=transcript, duration_ms=stt_ms)
+            audio_bytes = b""
             if not transcript:
                 terminal = "empty_transcript"
                 yield _sse({"type": "done", "session_id": session_id, "transcript": ""})
@@ -2829,6 +2921,8 @@ async def ask_live_tutor_stream(
                 }
             )
         finally:
+            latest_bytes = b""
+            audio_bytes = b""
             if open_voice is not None:
                 if not open_voice.done():
                     open_voice.cancel()

@@ -785,9 +785,11 @@ async def handle_session_action(session_id: str, body: SessionActionRequest) -> 
         elif act == "stop":
             SESSION_MANAGER.set_status(session_id, TeachingState.STOPPED, "STOPPED")
             try:
-                from backend.app.modules.m07_5_demo.router import cleanup_live_session_state
+                from backend.app.modules.m07_5_demo.router import (
+                    cleanup_live_session_state_async,
+                )
 
-                cleanup_live_session_state(session_id)
+                await cleanup_live_session_state_async(session_id)
             except Exception:
                 pass
         else:

@@ -220,3 +220,86 @@ def test_bound_retrieval_cache_enforces_fifo_cap() -> None:
     assert f"k_{cap + 14}" in cache
 
 
+def test_prune_live_caches_protects_active_delivery_and_inflight_task() -> None:
+    import asyncio
+    import time
+    from backend.app.modules.m07_5_demo import router as demo_router
+
+    async def _run() -> None:
+        demo_router._PREFETCH_CACHE.clear()
+        demo_router._PREFETCH_LUMA.clear()
+        demo_router._LAST_ANNOTATED_TARGET.clear()
+        demo_router._PLAYBACK_ACKS.clear()
+        demo_router._PREFETCH_TASKS.clear()
+        demo_router._STREAM_DELIVERY.clear()
+
+        old_ts = time.monotonic() - (demo_router._PREFETCH_EVICT_AGE_S + 100.0)
+        # Protected via active _STREAM_DELIVERY
+        demo_router._PREFETCH_CACHE["active_play"] = (old_ts, "h", "snap", {}, "")
+        demo_router._STREAM_DELIVERY[("active_play", 1)] = {"phrases": {}, "played": set(), "interrupted": False}
+        # Protected via in-flight _PREFETCH_TASKS
+        demo_router._PREFETCH_CACHE["active_task"] = (old_ts, "h2", "snap", {}, "")
+        blocker = asyncio.create_task(asyncio.sleep(10.0))
+        demo_router._PREFETCH_TASKS["active_task"] = blocker
+        # Unprotected expired entry
+        demo_router._PREFETCH_CACHE["idle_old"] = (old_ts, "h3", "snap", {}, "")
+
+        now_ts = time.monotonic()
+        for i in range(demo_router._MAX_LIVE_CACHE_ENTRIES + 5):
+            demo_router._PREFETCH_CACHE[f"fill_{i}"] = (now_ts, f"hf{i}", "", {}, "")
+
+        demo_router._prune_live_caches()
+
+        assert "active_play" in demo_router._PREFETCH_CACHE
+        assert "active_task" in demo_router._PREFETCH_CACHE
+        assert "idle_old" not in demo_router._PREFETCH_CACHE
+
+        # Clean up via async helper and verify task was cancelled & awaited.
+        await demo_router.cleanup_live_session_state_async("active_task")
+        assert blocker.done() and blocker.cancelled()
+        assert "active_task" not in demo_router._PREFETCH_TASKS
+
+        await demo_router.cleanup_live_session_state_async("active_play")
+        assert ("active_play", 1) not in demo_router._STREAM_DELIVERY
+        demo_router._PREFETCH_CACHE.clear()
+
+    asyncio.run(_run())
+
+
+def test_cleanup_live_session_state_async_closes_ws_and_cancels_timer() -> None:
+    import asyncio
+    from backend.app.modules.m07_5_demo import router as demo_router
+
+    class _FakeWS:
+        def __init__(self) -> None:
+            self.closed = False
+
+        async def close(self) -> None:
+            self.closed = True
+
+    class _FakeTimer:
+        def __init__(self) -> None:
+            self.cancelled = False
+
+        def cancel(self) -> None:
+            self.cancelled = True
+
+    async def _run() -> None:
+        ws = _FakeWS()
+        timer = _FakeTimer()
+        demo_router._STT_WS_CONNS["ws_sess"] = ws  # type: ignore[assignment]
+        demo_router._STT_WS_SESSIONS.add("ws_sess")
+        demo_router._STREAM_DELIVERY[("ws_sess", 7)] = {"expiry": timer}
+
+        await demo_router.cleanup_live_session_state_async("ws_sess")
+
+        assert ws.closed is True
+        assert timer.cancelled is True
+        assert "ws_sess" not in demo_router._STT_WS_CONNS
+        assert "ws_sess" not in demo_router._STT_WS_SESSIONS
+        assert ("ws_sess", 7) not in demo_router._STREAM_DELIVERY
+
+    asyncio.run(_run())
+
+
+
