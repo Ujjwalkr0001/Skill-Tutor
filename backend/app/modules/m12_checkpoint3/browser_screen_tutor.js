@@ -29,6 +29,12 @@ class BrowserScreenTutor {
     this.lastSpokenKey = "";
     this._spokenOrInFlightKeys = new Set();
     this.activeStreamController = null;
+    this.activeStreamTurnSeq = 0;
+    this.activeStreamSeq = 0;
+    this.waitAction = false;
+    this.waitActionLuma = null;
+    this.actionTimer = null;
+    this.actionInFlight = false;
     this.pendingStep = null;
     this.popButton.hidden = !window.documentPictureInPicture;
     this.popButton.onclick = () => this.popOut();
@@ -406,6 +412,86 @@ class BrowserScreenTutor {
     else this.speakStepInstruction(snapshot);
   }
 
+  sendPlaybackAck(turnSeq, seq, status) {
+    if (!this.sessionId || !turnSeq || !seq) return;
+    const body = new FormData();
+    body.append("session_id", this.sessionId);
+    body.append("turn_seq", String(turnSeq));
+    body.append("phrase_seq", String(seq));
+    body.append("status", status);
+    fetch("/api/v1/demo/playback-ack", { method: "POST", body }).catch(() => {});
+  }
+
+  sampleLuma() {
+    if (!this.stream || this.video.readyState < 2 || !this.video.videoWidth) return null;
+    const c = this._lumaCanvas || (this._lumaCanvas = document.createElement("canvas"));
+    c.width = 64;
+    c.height = 36;
+    const ctx = c.getContext("2d");
+    ctx.drawImage(this.video, 0, 0, 64, 36);
+    const data = ctx.getImageData(0, 0, 64, 36).data;
+    const out = new Uint8Array(64 * 36);
+    for (let i = 0, j = 0; i < data.length; i += 4, j++) {
+      out[j] = (data[i] * 77 + data[i + 1] * 150 + data[i + 2] * 29) >> 8;
+    }
+    return out;
+  }
+
+  lumaDiff(a, b) {
+    if (!a || !b || a.length !== b.length) return 0;
+    let sum = 0;
+    for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
+    return sum / (a.length * 255);
+  }
+
+  armActionCheck() {
+    this.waitAction = true;
+    this.waitActionLuma = this.sampleLuma();
+    if (this.actionTimer) clearInterval(this.actionTimer);
+    // Lightweight client-side luma check only: ZERO OCR / ZERO cloud calls until screen changes.
+    this.actionTimer = setInterval(() => this.checkActionIfChanged(), 2000);
+  }
+
+  clearActionCheck() {
+    this.waitAction = false;
+    this.waitActionLuma = null;
+    if (this.actionTimer) { clearInterval(this.actionTimer); this.actionTimer = null; }
+  }
+
+  async checkActionIfChanged() {
+    if (!this.waitAction || this.actionInFlight || this.paused || this.speechActive || this.voiceInFlight || this.tutorSpeaking || !this.sessionId) return;
+    const cur = this.sampleLuma();
+    if (!cur || !this.waitActionLuma) return;
+    if (this.lumaDiff(this.waitActionLuma, cur) < 0.025) return;
+    this.actionInFlight = true;
+    const sessionId = this.sessionId;
+    try {
+      const frame = await this.frame();
+      if (!frame || this.sessionId !== sessionId) return;
+      const body = new FormData();
+      body.append("session_id", sessionId);
+      body.append("language", document.getElementById("langSelect").value || "hi-IN");
+      body.append("screenshot", frame, "action.jpg");
+      const resp = await fetch("/api/v1/demo/check-action", { method: "POST", body });
+      if (!resp.ok || this.sessionId !== sessionId) return;
+      const res = await resp.json();
+      this.waitActionLuma = cur;
+      if (res.answer && !res.silent) {
+        this.caption.textContent = res.answer;
+        this.onAnswer(res.answer);
+        if (res.audio_base64) {
+          this.playAudio(res.audio_base64, res.audio_mime || "audio/mpeg", res.answer,
+            document.getElementById("langSelect").value || "hi-IN");
+        }
+        if (res.completed || res.advanced) this.clearActionCheck();
+      }
+    } catch {
+      // Non-fatal; retry on next visible screen change.
+    } finally {
+      this.actionInFlight = false;
+    }
+  }
+
   playAudioBlobAsync(base64, mime, fallbackText, language, onPlaying) {
     return new Promise(resolve => {
       this.stopSpeaking();
@@ -479,18 +565,22 @@ class BrowserScreenTutor {
           let firstAudibleLogged = false;
           const phraseQueue = [];
           let playing = false;
+          let nextMode = null;
+          let streamDoneTurnSeq = 0;
           const drain = async () => {
             if (playing) return;
             playing = true;
             try {
               while (phraseQueue.length && this.sessionId === sessionId && this.generation === turnGen) {
                 const ph = phraseQueue.shift();
+                this.activeStreamTurnSeq = Number(ph.turn_seq || streamDoneTurnSeq || 0);
+                this.activeStreamSeq = Number(ph.seq || 0);
                 if (ph.say_text) {
                   this.caption.textContent = ph.say_text;
                   this.onAnswer(ph.say_text);
                 }
                 if (ph.audio_base64) {
-                  await this.playAudioBlobAsync(
+                  const completed = await this.playAudioBlobAsync(
                     ph.audio_base64,
                     ph.audio_mime || "audio/mpeg",
                     ph.say_text || "",
@@ -501,13 +591,21 @@ class BrowserScreenTutor {
                         const ttfa = Math.round(performance.now() - tSendStart);
                         console.info(`[HV-024 BROWSER FIRST AUDIBLE] turn=${clientTurnId} ms=${ttfa}`);
                       }
+                      this.sendPlaybackAck(this.activeStreamTurnSeq, this.activeStreamSeq, "playback_started");
                     }
                   );
+                  this.sendPlaybackAck(
+                    this.activeStreamTurnSeq,
+                    this.activeStreamSeq,
+                    completed ? "playback_completed" : "interrupted"
+                  );
+                  this.activeStreamSeq = 0;
                 }
               }
             } finally {
               playing = false;
               if (!this.tutorSpeaking && this.sessionId === sessionId) {
+                if (nextMode === "WAIT_ACTION") this.armActionCheck();
                 this.setMode(this.muted ? "Muted" : "Listening", this.muted ? "paused" : "listening",
                   "Watching and listening hands-free");
               }
@@ -534,6 +632,12 @@ class BrowserScreenTutor {
                 fallbackAllowed = false;
                 phraseQueue.push(ev);
                 drain();
+              } else if (ev.type === "done") {
+                nextMode = ev.next_mode || null;
+                streamDoneTurnSeq = Number(ev.turn_seq || 0);
+                if (nextMode === "WAIT_ACTION" && !playing && !phraseQueue.length) {
+                  this.armActionCheck();
+                }
               } else if (ev.type === "error") {
                 fallbackAllowed = ev.fallback_allowed !== false && emittedCount === 0;
                 if (fallbackAllowed) needFallback = true;
@@ -593,6 +697,11 @@ class BrowserScreenTutor {
     this.generation++;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.clearActionCheck();
+    if (this.activeStreamSeq > 0 && this.activeStreamTurnSeq > 0) {
+      this.sendPlaybackAck(this.activeStreamTurnSeq, this.activeStreamSeq, "interrupted");
+      this.activeStreamSeq = 0;
+    }
     if (this.activeStreamController) {
       this.activeStreamController.abort();
       this.activeStreamController = null;
