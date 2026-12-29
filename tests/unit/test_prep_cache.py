@@ -133,7 +133,42 @@ async def test_semantic_same_language_hit_and_proficiency_upgrade(tmp_path: Path
         assert cross_lang.status == "MISS"
 
         upg = await cache.lookup("Advanced Excel analytics", "l2", "hi-IN", "advanced", False)
-        assert upg.status == "PARTIAL_UPGRADE"
+        assert upg.status == "MISS"
+
+
+async def test_semantic_rejects_different_topic_and_missing_language(tmp_path: Path) -> None:
+    """
+    HV-015 regression: semantic similarity alone must NEVER serve another topic's course
+    (e.g. Canva returning Excel) or a legacy entry missing `preferred_language`.
+    """
+    import json
+
+    cache = SkillPrepCache(tmp_path)
+    with patch(
+        "backend.app.modules.m12_checkpoint3.prep_cache._embed_goal_optional",
+        new=AsyncMock(return_value=[0.9, 0.1, 0.0]),
+    ):
+        await cache.save(
+            "Teach me Microsoft Excel.",
+            "beginner",
+            False,
+            _sample_payload(),
+            preferred_language="gu-IN",
+        )
+        # Same language + same level + high cosine sim (0.99+), DIFFERENT topic -> MISS.
+        diff_topic = await cache.lookup("canva", "l2", "gu-IN", "beginner", False)
+        assert diff_topic.status == "MISS"
+
+        # Legacy entry with missing preferred_language -> MUST NOT leak into any language.
+        index_path = tmp_path / "index.json"
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+        for meta in index.values():
+            meta.pop("preferred_language", None)
+        index_path.write_text(json.dumps(index), encoding="utf-8")
+        missing_lang = await cache.lookup(
+            "Excel spreadsheet", "l2", "gu-IN", "beginner", False
+        )
+        assert missing_lang.status == "MISS"
 
 
 async def test_incomplete_and_deleted_artifact_invalidation(tmp_path: Path) -> None:

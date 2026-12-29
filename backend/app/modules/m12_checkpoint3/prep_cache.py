@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -388,8 +389,37 @@ class SkillPrepCache:
         best_key: str | None = None
         best_sim = -1.0
         req_lang_norm = (preferred_language or "hi-IN").strip().lower()
+        req_prof = proficiency_level.strip().lower()
+        _STOP = {
+            "teach", "me", "learn", "learning", "want", "to", "in", "for", "of",
+            "the", "a", "an", "and", "from", "scratch", "basics", "basic", "course",
+            "beginner", "intermediate", "advanced", "please", "how", "i", "my",
+            "hindi", "english", "gujarati", "tamil", "bengali", "marathi", "telugu",
+            "kannada", "malayalam", "punjabi", "odia", "hinglish", "mujhe", "sikhana",
+            "sikhna", "seekhna", "hai", "microsoft",
+        }
+        req_tokens = {
+            tok for tok in re.findall(r"[a-z0-9]+", raw_goal.lower())
+            if len(tok) >= 2 and tok not in _STOP
+        }
         for k, meta in index.items():
-            if str(meta.get("preferred_language", "")).strip().lower() not in ("", req_lang_norm):
+            cached_lang = str(meta.get("preferred_language", "")).strip().lower()
+            # Never reuse entries with missing or mismatched language (HV-002 / HV-015).
+            if not cached_lang or cached_lang != req_lang_norm:
+                continue
+            cached_prof_chk = str(meta.get("proficiency_level", "")).strip().lower()
+            # Never reuse entries for a different proficiency level on semantic match (HV-015).
+            if cached_prof_chk and cached_prof_chk != req_prof:
+                continue
+            # Require topic token match so e.g. "canva" never matches cached "excel" (HV-015).
+            cached_topic_text = f"{meta.get('target_skill', '')} {meta.get('normalized_goal', '')}".lower()
+            cached_tokens = {
+                tok for tok in re.findall(r"[a-z0-9]+", cached_topic_text)
+                if len(tok) >= 2 and tok not in _STOP
+            }
+            if req_tokens and cached_tokens and not (req_tokens & cached_tokens):
+                continue
+            if bool(req_tokens) != bool(cached_tokens):
                 continue
             vec = meta.get("embedding")
             if not isinstance(vec, list):
