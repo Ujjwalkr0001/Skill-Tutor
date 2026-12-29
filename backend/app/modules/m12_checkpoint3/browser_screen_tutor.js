@@ -1,9 +1,9 @@
 /* The browser version of the original floating, hands-free tutor. */
 class BrowserScreenTutor {
-  constructor({ panel, video, previewWrap, annCanvas, status, caption, detail, stepTitle, wave, micButton,
+  constructor({ panel, video, previewWrap, annCanvas, changeSourceButton, status, caption, detail, stepTitle, wave, micButton,
     pauseButton, stopSpeakingButton, nextButton, endButton, popButton,
     onTranscript, onAnswer, onAction, onMuteChange, onPauseChange, onStop }) {
-    Object.assign(this, { panel, video, previewWrap, annCanvas, status, caption, detail, stepTitle, wave,
+    Object.assign(this, { panel, video, previewWrap, annCanvas, changeSourceButton, status, caption, detail, stepTitle, wave,
       micButton, pauseButton, stopSpeakingButton, nextButton, endButton, popButton,
       onTranscript, onAnswer, onAction, onMuteChange, onPauseChange, onStop });
     this.panelHome = panel.parentNode;
@@ -57,6 +57,10 @@ class BrowserScreenTutor {
     this.stopSpeakingButton.onclick = () => this.stopSpeaking();
     this.nextButton.onclick = () => this.onAction("done");
     this.endButton.onclick = () => this.stop();
+    if (this.changeSourceButton) {
+      this.changeSourceButton.hidden = true;
+      this.changeSourceButton.onclick = () => this.changeSharingSource();
+    }
   }
 
   setMode(label, mode, detail) {
@@ -134,7 +138,7 @@ class BrowserScreenTutor {
     } catch (error) {
       this.setMode("Mic blocked", "error", "Allow microphone access to ask questions by voice.");
     }
-    this.pairNativeAnnotationBridge(sessionId);
+    this.pairNativeAnnotationBridge(sessionId).then(() => this.inspectDisplaySurface());
     if (this.generation === generation) {
       this.updateLesson(snapshot);
       // Periodic 4s /api/v1/rt/live-tick RapidOCR polling disabled (HV-024):
@@ -576,6 +580,43 @@ class BrowserScreenTutor {
     }
   }
 
+  inspectDisplaySurface() {
+    const track = this.stream?.getVideoTracks?.()[0];
+    const surface = track?.getSettings?.().displaySurface || "";
+    const isMonitor = !surface || surface === "monitor";
+    const hasNative = Boolean(this.bridgeToken && this.bridgeSessionId === this.sessionId);
+    if (!isMonitor && hasNative) {
+      this.detail.textContent = "Tab or window shared — direct on-screen highlights require Entire Screen.";
+      if (this.changeSourceButton) this.changeSourceButton.hidden = false;
+      this.clearNativeAnnotationsBridge();
+    } else if (this.changeSourceButton) {
+      this.changeSourceButton.hidden = true;
+    }
+    return isMonitor;
+  }
+
+  async changeSharingSource() {
+    if (!navigator.mediaDevices?.getDisplayMedia || !this.sessionId) return;
+    try {
+      const nextStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      const oldStream = this.stream;
+      this.stream = nextStream;
+      this.video.srcObject = nextStream;
+      this.video.play().catch(() => {});
+      nextStream.getVideoTracks()[0].addEventListener("ended", () => this.stop(), { once: true });
+      if (oldStream) oldStream.getTracks().forEach(t => t.stop());
+      this.clearAnnotations();
+      const ok = this.inspectDisplaySurface();
+      if (ok) {
+        this.detail.textContent = this.bridgeToken
+          ? "Entire Screen shared — direct on-screen annotations enabled."
+          : "Watching and listening hands-free";
+      }
+    } catch (error) {
+      this.detail.textContent = `Sharing source unchanged: ${error.message}`;
+    }
+  }
+
   async forwardAnnotationsToBridge(anns) {
     if (!this.sessionId) return false;
     // Only monitor-level capture shares 1:1 normalized coordinates with the native full-screen overlay.
@@ -950,6 +991,7 @@ class BrowserScreenTutor {
     this.timer = null;
     this.clearActionCheck();
     this.clearAnnotations();
+    if (this.changeSourceButton) this.changeSourceButton.hidden = true;
     this.bridgeToken = null;
     this.bridgeSessionId = null;
     this.bridgeDisplayId = null;

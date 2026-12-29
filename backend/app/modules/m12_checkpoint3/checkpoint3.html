@@ -1087,6 +1087,7 @@
     <div id="screenTutorStepTitle" class="tutor-step-title">Ready to learn</div>
     <div id="screenTutorCaption" class="tutor-caption">Connecting to your lesson...</div>
     <div id="screenTutorDetail" class="tutor-detail">Watching and listening hands-free</div>
+    <button id="screenTutorChangeSource" type="button" class="tutor-stop-speaking" hidden>Change Sharing Source</button>
     <button id="screenTutorStopSpeaking" type="button" class="tutor-stop-speaking">Stop speaking</button>
     <div class="tutor-controls">
       <button id="screenTutorMic" type="button">Mute mic</button>
@@ -1110,7 +1111,7 @@
     </div>
   </div>
 
-  <script src="/checkpoint3/browser-screen-tutor.js?v=hv027-4"></script>
+  <script src="/checkpoint3/browser-screen-tutor.js?v=hv027-5"></script>
   <script>
     const goalInput = document.getElementById("goalInput");
     const langSelect = document.getElementById("langSelect");
@@ -1140,6 +1141,7 @@
       video: document.getElementById("screenTutorPreview"),
       previewWrap: document.getElementById("screenTutorPreviewWrap"),
       annCanvas: document.getElementById("screenTutorAnnCanvas"),
+      changeSourceButton: document.getElementById("screenTutorChangeSource"),
       status: document.getElementById("screenTutorStatus"),
       caption: document.getElementById("screenTutorCaption"),
       detail: document.getElementById("screenTutorDetail"),
@@ -1732,6 +1734,19 @@
         hint.textContent = tm.mode === "SCREEN_INTERACTIVE"
           ? "You'll be asked to share your screen."
           : "You'll be asked to turn on your camera and microphone.";
+        if (tm.mode === "SCREEN_INTERACTIVE") {
+          const hCtrl = new AbortController();
+          const hTimer = setTimeout(() => hCtrl.abort(), 600);
+          fetch("http://127.0.0.1:47831/health", { signal: hCtrl.signal })
+            .then(r => r.ok ? r.json() : null)
+            .then(d => {
+              if (d?.ok) {
+                hint.textContent = "Choose Entire Screen to enable direct on-screen annotations.";
+              }
+            })
+            .catch(() => {})
+            .finally(() => clearTimeout(hTimer));
+        }
         renderLearnerCourseView(data);
 
         window.__startLesson = async (lessonId) => {
