@@ -717,7 +717,10 @@ async def check_learner_action(
     lang_rule = _build_lang_inst(lang_cfg)
     overlay_regions = _parse_overlay_regions(overlay_rect)
 
-    w_boxes, _ = await extract_word_boxes_full_2x(raw)
+    if os.getenv("LOW_MEMORY_MODE", "").lower() == "true":
+        w_boxes: list[dict[str, object]] = []
+    else:
+        w_boxes, _ = await extract_word_boxes_full_2x(raw)
     filt = filter_overlay_boxes(w_boxes, overlay_regions)
     id_map, id_text = build_indexed_word_boxes(filt, max_items=220)
     frame_hash = hashlib.sha256(raw).hexdigest()[:16]
@@ -893,7 +896,10 @@ async def warm_ocr_cache_on_screen_change(
     )
 
     overlay_regions = _parse_overlay_regions(overlay_rect)
-    w_boxes, w_ms = await extract_word_boxes_full_2x(raw)
+    if os.getenv("LOW_MEMORY_MODE", "").lower() == "true":
+        w_boxes, w_ms = [], 0.0
+    else:
+        w_boxes, w_ms = await extract_word_boxes_full_2x(raw)
     filt = filter_overlay_boxes(w_boxes, overlay_regions)
     id_map, id_text = build_indexed_word_boxes(filt, max_items=220)
     prev_snap = existing[2] if existing is not None else ""
@@ -978,10 +984,14 @@ async def prefetch_screen_endpoint(
         Edge Cases Considered:
             - Returns empty boxes cleanly on non-Windows hosts where `winocr` is absent.
         """
-        (snap_text, g_ms, _toks), (w_boxes, w_ms) = await asyncio.gather(
-            gemma.prefetch_screen_snapshot(raw),
-            extract_word_boxes_fast(raw),
-        )
+        if os.getenv("LOW_MEMORY_MODE", "").lower() == "true":
+            snap_text, g_ms, _toks = await gemma.prefetch_screen_snapshot(raw)
+            w_boxes, w_ms = [], 0.0
+        else:
+            (snap_text, g_ms, _toks), (w_boxes, w_ms) = await asyncio.gather(
+                gemma.prefetch_screen_snapshot(raw),
+                extract_word_boxes_fast(raw),
+            )
         return snap_text, w_boxes, g_ms, w_ms
 
     task = asyncio.create_task(_run_prefetch_pair())
@@ -1842,7 +1852,10 @@ async def ask_live_tutor_stream(
                         extract_word_boxes_fast,
                         filter_overlay_boxes,
                     )
-                    fresh_boxes, fresh_ocr_ms = await extract_word_boxes_fast(latest_bytes)
+                    if os.getenv("LOW_MEMORY_MODE", "").lower() == "true":
+                        fresh_boxes, fresh_ocr_ms = [], 0.0
+                    else:
+                        fresh_boxes, fresh_ocr_ms = await extract_word_boxes_fast(latest_bytes)
                     fresh_boxes = filter_overlay_boxes(fresh_boxes, _parse_overlay_regions(overlay_rect))
                     fresh_map, fresh_text = build_indexed_word_boxes(fresh_boxes, max_items=220)
                     cached_pf = (
@@ -3053,7 +3066,10 @@ async def ask_tutor_live_parallel(
             )
             gemma = SarvamGemmaVisionProvider(settings=settings)
             try:
-                word_boxes, winocr_ms = await extract_word_boxes_fast(latest_bytes)
+                if os.getenv("LOW_MEMORY_MODE", "").lower() == "true":
+                    word_boxes, winocr_ms = [], 0.0
+                else:
+                    word_boxes, winocr_ms = await extract_word_boxes_fast(latest_bytes)
                 t_box = time.perf_counter()
                 raw_word_boxes = list(word_boxes)
                 raw_cnt = len(raw_word_boxes)
