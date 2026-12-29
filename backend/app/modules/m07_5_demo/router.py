@@ -2166,7 +2166,11 @@ async def ask_live_tutor_stream(
                 "in parallel for any button, tab, or icon the learner asks to locate/mark — even if it is "
                 "omitted from the brief screen summary. NEVER say \"I don't see <item>\" or \"I'm not marking "
                 "anything on your screen\" or \"I don't know where that icon is\"; neutrally guide the learner "
-                "to look at the requested control.\n"
+                "to look at the requested control. "
+                "PRIORITY: Stay anchored strictly to the LIVE screen. If the cached lesson step mentions an earlier "
+                "setup/entry action (such as signing in, logging in, entering a password, or opening the app) while "
+                "the learner is already inside the workspace/editor, DO NOT tell them to sign in or go back — "
+                "skip the setup instruction and teach directly with the element currently on screen.\n"
                 + (
                     f"Last annotated target: '{_last_ann_meta.get('label')}' "
                     f"(same_frame={_last_ann_meta.get('frame_hash') == _cur_turn_frame_hash}).\n"
