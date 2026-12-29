@@ -99,8 +99,8 @@ async def localize_curriculum_plan(
     system_prompt = (
         f"You are a curriculum translator. Translate every string value in the JSON into "
         f"natural, learner-friendly {lang_name} using {lang_cfg.preferred_script} script. "
-        f"Keep all JSON keys/IDs unchanged. Keep software/app/product names (such as Excel, "
-        f"PowerPoint, Word, Home, Insert) readable in English. Return ONLY valid JSON."
+        f"Keep all JSON keys/IDs unchanged. Keep software, app, product, and on-screen "
+        f"button or label names readable as they appear in the interface. Return ONLY valid JSON."
     )
     try:
         raw, _latency = await generate_sarvam_reasoning_response(
