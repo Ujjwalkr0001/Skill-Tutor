@@ -1023,6 +1023,22 @@
         Choose a topic on the left and click <b>Start lesson</b> to build your course.
       </div>
 
+      <!-- Always-accessible Desktop Annotation Helper controls (browser-only works without it) -->
+      <div class="subcard" id="desktopHelperSettingsCard" style="margin-top:12px;">
+        <div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div>
+            <h3 style="margin:0;">Desktop Annotation Helper <span id="helperSettingsBadge" class="muted" style="font-weight:400;font-size:12px;">Checking…</span></h3>
+            <div class="muted" style="font-size:12px;margin-top:2px;">Optional Windows helper for direct on-screen highlights. Browser-only learning works without it.</div>
+          </div>
+          <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap;font-size:12px;">
+            <button id="helperCheckNowBtn" class="btn-white-pill" type="button" style="padding:5px 12px;font-size:12px;">Check status</button>
+            <a href="hunarverse://launch?mode=annotation-only" style="color:var(--crimson);text-decoration:underline;">Launch helper</a>
+            <a href="https://github.com/Ujjwalkr0001/Skill-Tutor/releases/download/v0.1.1/HunarVerse.Annotation.Helper.Setup.0.1.1.exe" style="color:var(--ink);text-decoration:underline;">Download / Reinstall helper</a>
+            <a href="https://github.com/Ujjwalkr0001/Skill-Tutor/releases/tag/v0.1.1" target="_blank" rel="noopener" style="color:var(--muted);text-decoration:underline;">Release notes &amp; SHA-256</a>
+          </div>
+        </div>
+      </div>
+
       <!-- Developer Details (collapsed by default, shown only in development mode) -->
       <details id="devDetailsPanel" class="dev-details hidden">
         <summary>Developer details</summary>
@@ -1540,6 +1556,56 @@
       if (isDev) devPanel.classList.remove("hidden");
     })();
 
+    const HELPER_EXE_URL = "https://github.com/Ujjwalkr0001/Skill-Tutor/releases/download/v0.1.1/HunarVerse.Annotation.Helper.Setup.0.1.1.exe";
+    const HELPER_NOTES_URL = "https://github.com/Ujjwalkr0001/Skill-Tutor/releases/tag/v0.1.1";
+    window.__checkDesktopHelperStatus = async (opts = {}) => {
+      const badge = document.getElementById("helperSettingsBadge");
+      const hintEl = opts.hintEl || document.getElementById("launchHint");
+      const updateHint = Boolean(opts.updateHint);
+      const linksEl = document.getElementById("helperOptionalLinks");
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 600);
+      let connected = false;
+      let versionLabel = "";
+      try {
+        const resp = await fetch("http://127.0.0.1:47831/health", {
+          signal: ctrl.signal,
+          cache: "no-store",
+        });
+        if (resp.ok) {
+          const d = await resp.json();
+          const validIdentity = !d?.app || d.app === "hunarverse-annotation-helper";
+          if (d?.ok === true && d.mode === "annotation_only" && validIdentity) {
+            connected = true;
+            versionLabel = d.version ? ` v${d.version}` : "";
+          }
+        }
+      } catch {
+        connected = false;
+      } finally {
+        clearTimeout(timer);
+      }
+      if (badge) {
+        badge.textContent = connected
+          ? `(Connected${versionLabel})`
+          : "(Not running — browser preview active)";
+      }
+      if (updateHint && hintEl) {
+        if (connected) {
+          hintEl.textContent = "Choose Entire Screen to enable direct on-screen annotations.";
+          if (linksEl) linksEl.classList.add("hidden");
+        } else {
+          hintEl.textContent = "You'll be asked to share your screen.";
+          if (linksEl) linksEl.classList.remove("hidden");
+        }
+      }
+      return connected;
+    };
+    document.getElementById("helperCheckNowBtn")?.addEventListener("click", () => {
+      window.__checkDesktopHelperStatus({ updateHint: true });
+    });
+    window.__checkDesktopHelperStatus({ updateHint: false });
+
     const prepRetryBtn = document.getElementById("prepRetryBtn");
     if (prepRetryBtn) prepRetryBtn.addEventListener("click", () => startBtn.click());
 
@@ -1742,21 +1808,10 @@
           linksEl.style.cssText = "display:inline-flex;gap:10px;margin-left:10px;font-size:12px;";
           linksEl.innerHTML =
             `<a href="hunarverse://launch?mode=annotation-only" style="color:var(--crimson);text-decoration:underline;">Launch desktop helper</a>` +
-            `<a href="https://github.com/Ujjwalkr0001/Skill-Tutor/releases/download/v0.1.1/HunarVerse.Annotation.Helper.Setup.0.1.1.exe" style="color:var(--muted);text-decoration:underline;">Download helper</a>` +
-            `<a href="https://github.com/Ujjwalkr0001/Skill-Tutor/releases/tag/v0.1.1" target="_blank" rel="noopener" style="color:var(--muted);text-decoration:underline;">Release notes &amp; SHA-256</a>`;
+            `<a href="${HELPER_EXE_URL}" style="color:var(--muted);text-decoration:underline;">Download helper</a>` +
+            `<a href="${HELPER_NOTES_URL}" target="_blank" rel="noopener" style="color:var(--muted);text-decoration:underline;">Release notes &amp; SHA-256</a>`;
           hint.parentNode?.appendChild(linksEl);
-          const hCtrl = new AbortController();
-          const hTimer = setTimeout(() => hCtrl.abort(), 600);
-          fetch("http://127.0.0.1:47831/health", { signal: hCtrl.signal })
-            .then(r => r.ok ? r.json() : null)
-            .then(d => {
-              if (d?.ok) {
-                hint.textContent = "Choose Entire Screen to enable direct on-screen annotations.";
-                linksEl.remove();
-              }
-            })
-            .catch(() => {})
-            .finally(() => clearTimeout(hTimer));
+          window.__checkDesktopHelperStatus({ updateHint: true, hintEl: hint });
         }
         renderLearnerCourseView(data);
 
@@ -1770,6 +1825,7 @@
               if (!navigator.mediaDevices?.getDisplayMedia) throw new Error("Screen sharing needs a supported browser over HTTPS.");
               // Request capture directly within the click before any network await.
               screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+              window.__checkDesktopHelperStatus?.({ updateHint: false });
             }
             hint.textContent = "Compiling lesson context & creating teaching session...";
             setConsoleState("STARTING", "thinking");

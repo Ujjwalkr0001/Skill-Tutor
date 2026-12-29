@@ -552,9 +552,11 @@ class BrowserScreenTutor {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 800);
     try {
-      const hResp = await fetch(`${this.bridgeUrl}/health`, { signal: ctrl.signal });
+      const hResp = await fetch(`${this.bridgeUrl}/health`, { signal: ctrl.signal, cache: "no-store" });
       if (!hResp.ok) return false;
       const health = await hResp.json();
+      const validIdentity = !health?.app || health.app === "hunarverse-annotation-helper";
+      if (!health?.ok || health.mode !== "annotation_only" || !validIdentity) return false;
       const primary = (health.displays || []).find(d => d.primary) || (health.displays || [])[0];
       const pResp = await fetch(`${this.bridgeUrl}/pair`, {
         method: "POST",

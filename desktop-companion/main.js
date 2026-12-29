@@ -435,6 +435,8 @@ function startAnnotationBridge() {
         }));
         return send(200, {
           ok: true,
+          app: "hunarverse-annotation-helper",
+          version: app.getVersion(),
           mode: ANNOTATION_ONLY ? "annotation_only" : "standalone",
           displays,
         });
