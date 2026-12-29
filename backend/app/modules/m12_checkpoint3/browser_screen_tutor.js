@@ -643,14 +643,15 @@ class BrowserScreenTutor {
     // (0 bytes / 0 OCR load on Render).
     let snapPayload = null;
     try {
-      const video = this.previewVideo;
+      const video = this.video;
       if (video && video.videoWidth > 0 && video.videoHeight > 0 && mappedAnns.length > 0) {
+        const scale = Math.min(1, 1280 / video.videoWidth);
         const c = document.createElement("canvas");
-        c.width = video.videoWidth;
-        c.height = video.videoHeight;
+        c.width = Math.round(video.videoWidth * scale);
+        c.height = Math.round(video.videoHeight * scale);
         c.getContext("2d")?.drawImage(video, 0, 0, c.width, c.height);
         const dataUrl = c.toDataURL("image/jpeg", 0.85);
-        const hashKey = `${video.videoWidth}x${video.videoHeight}:${dataUrl.length}:${dataUrl.slice(-32)}`;
+        const hashKey = `${c.width}x${c.height}:${dataUrl.length}:${dataUrl.slice(-32)}`;
         snapPayload = JSON.stringify({
           session_id: sid,
           frame_hash: hashKey,
