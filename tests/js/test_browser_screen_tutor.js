@@ -115,6 +115,7 @@ vm.runInNewContext(
   assert.equal(requests.length, 1, "speech should send automatically after silence");
   assert.equal(requests[0].url, "/api/v1/demo/ask-live");
   assert.equal(requests[0].options.body.get("audio").type, "audio/webm");
+  assert.equal(tutor.canvas.width, 800, "screen frames should match the server OCR limit");
   assert.equal(browserSpoken.at(-1), "Answer", "browser must speak an answer without provider audio");
   tutor.stop(false);
 

@@ -119,6 +119,57 @@ def test_active_tab_detection_ignores_header_labels() -> None:
     assert unc_tab == "UNCERTAIN"
 
 
+def test_live_ocr_loads_one_bounded_model_under_concurrent_requests(monkeypatch) -> None:
+    """A background frame must not allocate another OCR model during first load."""
+    import sys
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+
+    from backend.app.modules.m07_5_demo import screen_observer
+
+    init_started = threading.Event()
+    finish_init = threading.Event()
+    initializations = []
+
+    class FakeRapidOCR:
+        def __init__(self, **options):
+            initializations.append(options)
+            init_started.set()
+            assert finish_init.wait(5)
+
+        def __call__(self, _image, **_options):
+            return [], 0.0
+
+    monkeypatch.setitem(sys.modules, "rapidocr_onnxruntime", SimpleNamespace(RapidOCR=FakeRapidOCR))
+    monkeypatch.setattr(screen_observer, "_OCR_ENGINE", None)
+    image = Image.new("RGB", (640, 360), "white")
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG")
+    frame = buffer.getvalue()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(screen_observer.extract_screen_observations, frame, "ocr_first")
+        assert init_started.wait(5)
+        try:
+            background = pool.submit(
+                screen_observer.extract_screen_observations,
+                frame,
+                "ocr_background",
+                non_blocking=True,
+            )
+            assert background.result(timeout=5) is None
+        finally:
+            finish_init.set()
+        assert first.result(timeout=5) is not None
+
+    assert len(initializations) == 1
+    assert initializations[0]["det_limit_type"] == "max"
+    assert initializations[0]["det_limit_side_len"] == 800
+    assert initializations[0]["intra_op_num_threads"] == 1
+    assert initializations[0]["inter_op_num_threads"] == 1
+
+
 def test_verification_verdicts_correct_incorrect_uncertain() -> None:
     """
     Input:
