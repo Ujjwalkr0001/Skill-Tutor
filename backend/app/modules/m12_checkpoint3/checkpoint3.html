@@ -1161,7 +1161,21 @@
         button.textContent = paused ? "Resume lesson" : "Pause lesson";
         button.classList.toggle("active-toggle", paused);
       },
-      onStop: () => { if (activeSessionId) sendSessAction("stop"); },
+      onStop: async () => {
+        const sid = activeSessionId;
+        if (sid) {
+          try {
+            await fetch(`/api/v1/cp3/sessions/${sid}/action`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "stop" }),
+            });
+          } catch {
+            // Proceed with local UI reset even if network fails.
+          }
+        }
+        resetSessionUI();
+      },
     });
     document.getElementById("screenTutorStop").onclick = () => browserTutor.stop();
 
