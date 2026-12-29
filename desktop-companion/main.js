@@ -8,10 +8,92 @@ const { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, screen, sh
 const crypto = require("crypto");
 const fs = require("fs");
 const http = require("http");
+const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
 const readline = require("readline");
 const { getApiBaseUrl } = require("./api-config");
+const {
+  getCachedOcrWords,
+  setCachedOcrWords,
+  snapLabelToOcrWords,
+} = require("./ocr-snapper");
+
+const SNAP_MAX_BODY_BYTES = 4 * 1024 * 1024;
+let _ocrInFlight = false;
+
+function resolveWinOcrScriptPath() {
+  const unpacked = path.join(process.resourcesPath || "", "app.asar.unpacked", "win-ocr.ps1");
+  if (fs.existsSync(unpacked)) return unpacked;
+  return path.join(__dirname, "win-ocr.ps1");
+}
+
+function runLocalWinOcr(imageBase64, frameHash) {
+  return new Promise((resolve, reject) => {
+    const cached = getCachedOcrWords(frameHash);
+    if (cached) {
+      return resolve({ words: cached, cached: true, ms: 0 });
+    }
+    if (_ocrInFlight) {
+      return resolve({ words: [], cached: false, skipped: "ocr_busy", ms: 0 });
+    }
+    _ocrInFlight = true;
+    const t0 = Date.now();
+    const cleaned = String(imageBase64 || "").replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, "");
+    let imgBuf = Buffer.from(cleaned, "base64");
+    const tmpFile = path.join(
+      os.tmpdir(),
+      `hv-ocr-${crypto.randomBytes(6).toString("hex")}.jpg`
+    );
+    const cleanup = () => {
+      imgBuf = null;
+      _ocrInFlight = false;
+      try { fs.unlinkSync(tmpFile); } catch {}
+    };
+    try {
+      fs.writeFileSync(tmpFile, imgBuf);
+      imgBuf = null;
+    } catch (err) {
+      cleanup();
+      return reject(err);
+    }
+    const ps = spawn(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", resolveWinOcrScriptPath(), "-ImagePath", tmpFile],
+      { windowsHide: true }
+    );
+    const chunks = [];
+    const errChunks = [];
+    const killTimer = setTimeout(() => {
+      try { ps.kill(); } catch {}
+    }, 6000);
+    ps.stdout.on("data", (d) => chunks.push(d));
+    ps.stderr.on("data", (d) => errChunks.push(d));
+    ps.on("error", (err) => {
+      clearTimeout(killTimer);
+      cleanup();
+      reject(err);
+    });
+    ps.on("close", (code) => {
+      clearTimeout(killTimer);
+      const ms = Date.now() - t0;
+      const outStr = Buffer.concat(chunks).toString("utf8").trim();
+      const errStr = Buffer.concat(errChunks).toString("utf8").trim();
+      cleanup();
+      if (code !== 0) {
+        return reject(new Error(errStr || `winocr_exit_${code}`));
+      }
+      try {
+        const parsed = JSON.parse(outStr || "[]");
+        const words = Array.isArray(parsed) ? parsed : (parsed ? [parsed] : []);
+        setCachedOcrWords(frameHash, words);
+        resolve({ words, cached: false, ms });
+      } catch (parseErr) {
+        reject(parseErr);
+      }
+    });
+  });
+}
 
 const PROTOCOL_SCHEME = "hunarverse";
 
@@ -452,10 +534,66 @@ function startAnnotationBridge() {
         return send(200, { ok: true, session_id: sid, bridge_token: bridgeToken });
       }
       const reqToken = String(req.headers["x-hv-bridge-token"] || "");
-      const body = req.method === "POST" ? await readJsonBody(req) : {};
+      const bodyLimit = urlPath === "/annotations/snap-and-render" ? SNAP_MAX_BODY_BYTES : 65536;
+      const body = req.method === "POST" ? await readJsonBody(req, bodyLimit) : {};
       const sid = String(body.session_id || "").trim();
       if (!bridgeToken || !reqToken || reqToken !== bridgeToken || sid !== bridgeSessionId) {
         return send(401, { ok: false, error: "invalid_bridge_token_or_session" });
+      }
+      if (req.method === "POST" && urlPath === "/annotations/snap-and-render") {
+        const rawAnns = Array.isArray(body.annotations) ? body.annotations.slice(0, 8) : [];
+        if (!rawAnns.length) {
+          renderNativeAnnotations([]);
+          return send(200, { ok: true, count: 0, results: [] });
+        }
+        const frameHash = String(body.frame_hash || "").trim().slice(0, 64);
+        let frameB64 = typeof body.frame_base64 === "string" ? body.frame_base64 : "";
+        let ocrRes = { words: [], cached: false, ms: 0, skipped: "no_frame" };
+        if (frameB64 && process.platform === "win32") {
+          try {
+            ocrRes = await runLocalWinOcr(frameB64, frameHash);
+          } catch (ocrErr) {
+            console.warn("[WINOCR SNAP ERROR]", ocrErr?.message || ocrErr);
+            ocrRes = { words: [], cached: false, ms: 0, skipped: "ocr_error" };
+          } finally {
+            frameB64 = "";
+          }
+        }
+        const snappedList = [];
+        const results = [];
+        for (const item of rawAnns) {
+          const label = String(item?.badge_label || item?.visual_style?.badgeLabel || "").trim();
+          const hintBox = item?.normalized_box || null;
+          const snap = ocrRes.words.length
+            ? snapLabelToOcrWords(label, ocrRes.words, hintBox)
+            : { snapped: false, reason: ocrRes.skipped || "no_ocr_words", box: null, match_count: 0 };
+          if (snap.snapped && snap.box) {
+            snappedList.push({
+              ...item,
+              normalized_box: snap.box,
+            });
+            results.push({ label, snapped: true, source: "local_winocr", reason: snap.reason, normalized_box: snap.box });
+          } else if (hintBox && (snap.reason === "no_exact_ocr_match" || snap.reason === "no_ocr_words" || snap.reason === "no_frame" || snap.reason === "ocr_busy" || snap.reason === "ocr_error")) {
+            // Honest visual fallback for icon-only or OCR-unavailable targets.
+            snappedList.push(item);
+            results.push({ label, snapped: false, source: "gemma_fallback", reason: snap.reason, normalized_box: hintBox });
+          } else {
+            // Ambiguous duplicate or empty label -> abstain honestly instead of drawing wrong box.
+            results.push({ label, snapped: false, source: "abstained", reason: snap.reason, normalized_box: null });
+          }
+        }
+        const valid = validateBridgeAnnotations(snappedList) || [];
+        const rendered = renderNativeAnnotations(valid);
+        console.log(
+          `[ANNOTATION BRIDGE:SNAP] count=${valid.length} ocr_words=${ocrRes.words.length} cached=${Boolean(ocrRes.cached)} ocr_ms=${ocrRes.ms}`
+        );
+        return send(200, {
+          ok: rendered,
+          count: valid.length,
+          ocr_cached: Boolean(ocrRes.cached),
+          ocr_ms: ocrRes.ms,
+          results,
+        });
       }
       if (req.method === "POST" && urlPath === "/annotations/render") {
         const valid = validateBridgeAnnotations(body.annotations);

@@ -631,27 +631,64 @@ class BrowserScreenTutor {
       return false;
     }
     const sid = this.sessionId;
-    const payload = JSON.stringify({
+    const mappedAnns = anns.map(a => ({
+      ...a,
+      display_id: a.display_id || this.bridgeDisplayId || undefined,
+    }));
+    const renderPayload = JSON.stringify({
       session_id: sid,
-      annotations: anns.map(a => ({
-        ...a,
-        display_id: a.display_id || this.bridgeDisplayId || undefined,
-      })),
+      annotations: mappedAnns,
     });
+    // Capture current preview frame once as compact JPEG for optional local WinOCR snapping
+    // (0 bytes / 0 OCR load on Render).
+    let snapPayload = null;
+    try {
+      const video = this.previewVideo;
+      if (video && video.videoWidth > 0 && video.videoHeight > 0 && mappedAnns.length > 0) {
+        const c = document.createElement("canvas");
+        c.width = video.videoWidth;
+        c.height = video.videoHeight;
+        c.getContext("2d")?.drawImage(video, 0, 0, c.width, c.height);
+        const dataUrl = c.toDataURL("image/jpeg", 0.85);
+        const hashKey = `${video.videoWidth}x${video.videoHeight}:${dataUrl.length}:${dataUrl.slice(-32)}`;
+        snapPayload = JSON.stringify({
+          session_id: sid,
+          frame_hash: hashKey,
+          frame_base64: dataUrl,
+          annotations: mappedAnns,
+        });
+      }
+    } catch {
+      snapPayload = null;
+    }
     for (let attempt = 0; attempt < 2; attempt++) {
       if (!this.bridgeToken || this.bridgeSessionId !== sid) {
         const paired = await this.pairNativeAnnotationBridge(sid, attempt > 0);
         if (!paired) return false;
       }
       try {
-        const resp = await fetch(`${this.bridgeUrl}/annotations/render`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-HV-Bridge-Token": this.bridgeToken,
-          },
-          body: payload,
-        });
+        let resp = null;
+        if (snapPayload) {
+          resp = await fetch(`${this.bridgeUrl}/annotations/snap-and-render`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-HV-Bridge-Token": this.bridgeToken,
+            },
+            body: snapPayload,
+          });
+        }
+        // Backward compatibility with v0.1.1 helper (returns 404 on snap-and-render).
+        if (!resp || resp.status === 404) {
+          resp = await fetch(`${this.bridgeUrl}/annotations/render`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-HV-Bridge-Token": this.bridgeToken,
+            },
+            body: renderPayload,
+          });
+        }
         if (resp.ok) {
           console.info(`[HV-027 BRIDGE] rendered count=${anns.length} session=${sid}`);
           return true;

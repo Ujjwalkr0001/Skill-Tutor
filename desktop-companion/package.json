@@ -1,6 +1,6 @@
 {
   "name": "hunarverse-desktop-companion",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "HunarVerse AI native desktop annotation helper and standalone companion",
   "main": "main.js",
   "scripts": {
@@ -23,6 +23,8 @@
       "preload.js",
       "api-config.js",
       "geometry.js",
+      "ocr-snapper.js",
+      "win-ocr.ps1",
       "annotation-overlay.html",
       "annotation-overlay.js",
       "overlay.html",
@@ -30,6 +32,10 @@
       "overlay.js",
       "foreground-window.ps1",
       "package.json"
+    ],
+    "asarUnpack": [
+      "win-ocr.ps1",
+      "foreground-window.ps1"
     ],
     "protocols": [
       {
