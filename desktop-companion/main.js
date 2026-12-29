@@ -33,10 +33,17 @@ function parseProtocolLaunchArg(argv = []) {
 }
 
 const _coldProto = parseProtocolLaunchArg(process.argv);
+const _EXPLICIT_STANDALONE =
+  process.env.HUNARVERSE_STANDALONE === "1" ||
+  process.argv.includes("--standalone") ||
+  (_coldProto.matched && !_coldProto.annotationOnly);
+// Packaged NSIS installer defaults to ANNOTATION_ONLY so finish-page / shortcut
+// launches NEVER open a duplicate standalone tutor console alongside the website.
 const ANNOTATION_ONLY =
   process.env.HUNARVERSE_ANNOTATION_ONLY === "1" ||
   process.argv.includes("--annotation-only") ||
-  (_coldProto.matched && _coldProto.annotationOnly);
+  (_coldProto.matched && _coldProto.annotationOnly) ||
+  (app.isPackaged && !_EXPLICIT_STANDALONE);
 const BRIDGE_PORT = Number(process.env.HV_BRIDGE_PORT || 47831);
 const ALLOWED_ORIGINS = new Set([
   "http://127.0.0.1:8000",

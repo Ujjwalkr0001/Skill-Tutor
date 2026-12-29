@@ -1,6 +1,6 @@
 {
   "name": "hunarverse-desktop-companion",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "HunarVerse AI native desktop annotation helper and standalone companion",
   "main": "main.js",
   "scripts": {
