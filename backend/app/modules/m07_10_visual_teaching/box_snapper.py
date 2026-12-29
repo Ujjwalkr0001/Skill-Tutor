@@ -42,6 +42,10 @@ async def extract_word_boxes_fast(
     """
     if not image_bytes:
         return [], 0.0
+    import os
+
+    if os.getenv("LOW_MEMORY_MODE", "").lower() == "true":
+        return [], 0.0
     t0 = time.perf_counter()
     try:
         import winocr
@@ -172,6 +176,10 @@ async def extract_word_boxes_full_2x(
     """
     if not image_bytes:
         return [], 0.0
+    import os
+
+    if os.getenv("LOW_MEMORY_MODE", "").lower() == "true":
+        return [], 0.0
     t0 = time.perf_counter()
     try:
         img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
@@ -211,6 +219,10 @@ async def extract_word_boxes_tiled_2x(
         - Safe on non-Windows hosts or empty frames (returns `([], 0.0)`).
     """
     if not image_bytes:
+        return [], 0.0
+    import os
+
+    if os.getenv("LOW_MEMORY_MODE", "").lower() == "true":
         return [], 0.0
     t0 = time.perf_counter()
     try:
