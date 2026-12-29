@@ -3330,7 +3330,7 @@ async def ask_tutor_live_parallel(
         answer = ""
         ped_decision = None
     if answer:
-        answer = trim_to_sentence_boundary(answer)
+        answer = trim_to_sentence_boundary(answer, truncated=False)
     audio_b64: str | None = None
     audio_mime = "audio/mpeg"
     tts_ttfa_ms: float | None = None

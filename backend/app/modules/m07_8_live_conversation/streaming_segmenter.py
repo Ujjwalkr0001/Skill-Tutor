@@ -93,10 +93,29 @@ def split_sentences(text: str) -> list[str]:
     return [part.strip() for part in _SENTENCE_SPLIT_RE.split(cleaned) if part.strip()]
 
 
-def trim_to_sentence_boundary(text: str) -> str:
-    """Drop an incomplete trailing mid-word/mid-sentence fragment when earlier sentences exist."""
+def trim_to_sentence_boundary(text: str, *, truncated: bool = False) -> str:
+    """
+    Input:
+        text (str): Tutor reply text produced by the reasoning model.
+        truncated (bool): True only when upstream confirmed length truncation
+            (e.g. `finish_reason == "length"`).
+
+    Processing:
+        1. Normalize whitespace.
+        2. Return text unchanged when `truncated` is False or it already ends with
+           a sentence terminator (never silently drop a valid unpunctuated final sentence).
+        3. Otherwise drop only the incomplete trailing fragment after the last complete
+           sentence terminator.
+
+    Output:
+        str: Safe speakable text aligned with sentence boundaries.
+
+    Edge Cases Considered:
+        - Preserves single short clauses even when `truncated=True`.
+        - Keeps Devanagari danda (`।`) and Latin terminators (`.`, `?`, `!`).
+    """
     cleaned = " ".join((text or "").split()).strip()
-    if not cleaned or cleaned.endswith(_SENTENCE_END_CHARS):
+    if not cleaned or not truncated or cleaned.endswith(_SENTENCE_END_CHARS):
         return cleaned
     parts = split_sentences(cleaned)
     if len(parts) <= 1:

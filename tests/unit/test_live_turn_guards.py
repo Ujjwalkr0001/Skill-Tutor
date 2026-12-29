@@ -9,9 +9,14 @@ from backend.app.modules.m07_8_live_conversation.streaming_segmenter import (
 from backend.app.modules.m12_checkpoint3.pedagogy import parse_pedagogical_output
 
 
-def test_trim_to_sentence_boundary_drops_cut_tail() -> None:
+def test_trim_to_sentence_boundary_drops_cut_tail_only_when_truncated() -> None:
     text = "पहले Home टैब खोलें। फिर Insert पर क्लि"
-    assert trim_to_sentence_boundary(text) == "पहले Home टैब खोलें।"
+    assert trim_to_sentence_boundary(text, truncated=True) == "पहले Home टैब खोलें।"
+
+
+def test_trim_to_sentence_boundary_keeps_valid_unpunctuated_final_sentence() -> None:
+    text = "पहले Home टैब खोलें। फिर Insert पर क्लिक करें"
+    assert trim_to_sentence_boundary(text, truncated=False) == text
 
 
 def test_trim_to_sentence_boundary_preserves_complete_sentences() -> None:
