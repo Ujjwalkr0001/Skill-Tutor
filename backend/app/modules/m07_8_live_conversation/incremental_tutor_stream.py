@@ -149,6 +149,7 @@ class IncrementalTutorStreamParser:
         self._structured_seen = False
         self._structured_remainder = ""
         self._emitted_norm: set[str] = set()
+        self._emitted_words: set[str] = set()
 
     def _note(self, event: str, **fields: Any) -> None:
         if self._on_event is not None:
@@ -295,10 +296,16 @@ class IncrementalTutorStreamParser:
             return None
         import unicodedata as _ud
         norm_key = " ".join(_ud.normalize("NFKC", clean).casefold().split())
-        if norm_key in self._emitted_norm:
+        words = {w for w in re.findall(r"\w+", norm_key) if len(w) >= 3}
+        if norm_key in self._emitted_norm or (
+            len(words) >= 4
+            and self._emitted_words
+            and len(words & self._emitted_words) / len(words) >= 0.70
+        ):
             self._note("duplicate_phrase_suppressed", speech=clean)
             return None
         self._emitted_norm.add(norm_key)
+        self._emitted_words.update(words)
         self._seq += 1
         return StreamPhraseEvent(
             seq=self._seq,

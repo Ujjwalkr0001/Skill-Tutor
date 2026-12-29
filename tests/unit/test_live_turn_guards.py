@@ -74,6 +74,24 @@ def test_stream_parser_suppresses_duplicate_plaintext_and_jsonl_speech() -> None
     assert events[0].say_text == "हाँ, मेरी आवाज़ सुनाई दे रही है।"
 
 
+def test_stream_parser_suppresses_combined_jsonl_repeat_of_plaintext() -> None:
+    from backend.app.modules.m07_8_live_conversation.incremental_tutor_stream import (
+        IncrementalTutorStreamParser,
+    )
+
+    parser = IncrementalTutorStreamParser()
+    raw = (
+        "REPLY_LANG: en-IN | STYLE: english | LOCK: KEEP\n"
+        'The left toolbar shows "Add a heading" and "Add a subheading" right there on the screen.\n'
+        'Please click on "Add a heading" now so a text box appears on the canvas.\n'
+        '{"speech":"The left toolbar shows Add a heading and Add a subheading. Please click Add a heading now so a text box appears on the canvas.","needs_screen":true,"target_confident":false,"target_ids":["B5"]}\n'
+    )
+    events = parser.feed(raw)
+    events.extend(parser.flush())
+    assert len(events) == 2
+    assert "Add a heading" in events[0].say_text
+
+
 def test_validate_grounding_box_contract_for_gpu_direct() -> None:
     from backend.app.modules.m07_10_visual_teaching.box_snapper import (
         validate_grounding_box,
