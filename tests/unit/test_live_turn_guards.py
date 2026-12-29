@@ -55,3 +55,21 @@ def test_parse_pedagogical_output_allows_boxes_when_target_confident() -> None:
     decision = parse_pedagogical_output(raw, id_map)
     assert decision.target_confident is True
     assert len(decision.selected_boxes) == 1
+
+
+def test_stream_parser_suppresses_duplicate_plaintext_and_jsonl_speech() -> None:
+    from backend.app.modules.m07_8_live_conversation.incremental_tutor_stream import (
+        IncrementalTutorStreamParser,
+    )
+
+    parser = IncrementalTutorStreamParser()
+    raw = (
+        "REPLY_LANG: hi-IN | STYLE: native | LOCK: KEEP\n"
+        "हाँ, मेरी आवाज़ सुनाई दे रही है।\n"
+        '{"speech":"हाँ, मेरी आवाज़ सुनाई दे रही है।","needs_screen":false,"target_confident":false,"target_ids":[]}\n'
+    )
+    events = parser.feed(raw)
+    events.extend(parser.flush())
+    assert len(events) == 1
+    assert events[0].say_text == "हाँ, मेरी आवाज़ सुनाई दे रही है।"
+

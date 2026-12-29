@@ -148,6 +148,7 @@ class IncrementalTutorStreamParser:
         self._structured_done = False
         self._structured_seen = False
         self._structured_remainder = ""
+        self._emitted_norm: set[str] = set()
 
     def _note(self, event: str, **fields: Any) -> None:
         if self._on_event is not None:
@@ -292,6 +293,12 @@ class IncrementalTutorStreamParser:
         up = clean.upper()
         if any(up.startswith(pref) for pref in _HEADER_PREFIXES) or up.startswith("TARGET:"):
             return None
+        import unicodedata as _ud
+        norm_key = " ".join(_ud.normalize("NFKC", clean).casefold().split())
+        if norm_key in self._emitted_norm:
+            self._note("duplicate_phrase_suppressed", speech=clean)
+            return None
+        self._emitted_norm.add(norm_key)
         self._seq += 1
         return StreamPhraseEvent(
             seq=self._seq,
