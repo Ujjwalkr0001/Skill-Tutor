@@ -1,0 +1,33 @@
+digraph HV024_Live_Tutor_Execution {
+  rankdir=LR;
+  node [shape=box, style="rounded,filled", fontname="Arial", fontsize=10];
+  edge [fontname="Arial", fontsize=9];
+
+  subgraph cluster_browser {
+    label="Browser Tutor (browser_screen_tutor.js)";
+    color="#c0392b";
+    style=dashed;
+    VAD [label="VAD / End-of-Utterance\n(950ms silence threshold)", fillcolor="#fdecea"];
+    Upload [label="POST /api/v1/demo/ask-live\n(audio + start/end frame)\n[BATCH, not SSE!]", fillcolor="#fadbd8"];
+    LiveTick [label="POST /api/v1/rt/live-tick\n(every 4000ms timer)\n[still active in browser]", fillcolor="#f9e79f"];
+    Play [label="Audio Playback\n(after FULL turn finishes)", fillcolor="#fdecea"];
+  }
+
+  subgraph cluster_backend {
+    label="Backend /api/v1/demo/ask-live (Serial Critical Path)";
+    color="#2c3e50";
+    STT [label="1. STT (saaras:v4 REST)\n~1.1-1.7s", fillcolor="#d6eaf8"];
+    PFWait [label="2. In-flight Prefetch Wait\n(<=6s timeout, UNMEASURED)", fillcolor="#f5b7b1"];
+    Snap [label="3. Gemma 4 Snapshot\n(and OCR if not LOW_MEMORY)\n[UNMEASURED in TOTAL]", fillcolor="#f5b7b1"];
+    Ret [label="4. Retrieval (bg task awaited)\nEmbed + pgvector + Neo4j\n(1.7-4.0s)", fillcolor="#d6eaf8"];
+    LLM [label="5. Sarvam-105B (NON-stream)\nmax_tokens=340\n(only 'llm_ms' printed)", fillcolor="#d6eaf8"];
+    Box [label="6. Gemma 4 GPU Box Grounding\n(<=8s timeout if no boxes)\n[UNMEASURED in TOTAL]", fillcolor="#f5b7b1"];
+    Trim [label="7. HV-026 Sentence Trim\n(trim_to_sentence_boundary)", fillcolor="#d5f5e3"];
+    TTS [label="8. Bulbul v4 WS TTS\n(new WS per call!)\n1.9-2.3s total", fillcolor="#d6eaf8"];
+    Hist [label="9. record_conversation_turn\n+ snapshot queue", fillcolor="#d5f5e3"];
+  }
+
+  VAD -> Upload -> STT -> PFWait -> Snap -> Ret -> LLM -> Box -> Trim -> TTS -> Hist -> Play;
+  STT -> Ret [style=dashed, label="bg create_task\n(awaited before LLM)"];
+  LiveTick -> Snap [style=dotted, label="contends on\n0.1 CPU / cache"];
+}
