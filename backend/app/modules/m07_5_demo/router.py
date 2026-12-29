@@ -2798,6 +2798,10 @@ async def ask_tutor_live_parallel(
     active_tab = "NONE"
     vision_ms = 0.0
     box_ms = 0.0
+    prefetch_wait_ms = 0.0
+    snapshot_ms = 0.0
+    ocr_stage_ms = 0.0
+    retrieval_wait_ms = 0.0
     vision_mode = "NONE"
     snap_status = "MISS"
     selected_boxes: list[dict[str, object]] = []
@@ -2820,8 +2824,10 @@ async def ask_tutor_live_parallel(
         # Wait for in-flight prefetch instead of firing a duplicate Gemma call
         inflight = _PREFETCH_TASKS.get(session_id)
         if inflight is not None and not inflight.done():
+            _t_pfw = time.perf_counter()
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(asyncio.shield(inflight), timeout=6.0)
+            prefetch_wait_ms = round((time.perf_counter() - _t_pfw) * 1000, 1)
 
         cached_pf = _PREFETCH_CACHE.get(session_id)
         pf_ok, pf_reason, cache_age, pf_diff = _has_complete_prefetch(
@@ -2913,6 +2919,7 @@ async def ask_tutor_live_parallel(
                     _low_mem = _os.getenv("LOW_MEMORY_MODE", "").lower() == "true"
                     gemma = SarvamGemmaVisionProvider(settings=settings)
                     try:
+                        _t_snap = time.perf_counter()
                         if _low_mem:
                             # On Render free tier (0.1 CPU), RapidOCR takes 5-35s and blocks the turn.
                             # Use Sarvam GPU Gemma 4 snapshot here and GPU box grounding right after LLM.
@@ -2928,8 +2935,10 @@ async def ask_tutor_live_parallel(
                             if isinstance(perception, tuple):
                                 snapshot = perception[0]
                             if isinstance(ocr, tuple):
+                                ocr_stage_ms = float(ocr[1]) if len(ocr) > 1 else 0.0
                                 boxes = filter_overlay_boxes(ocr[0], overlay_regions)
                                 fresh_map, fresh_text = build_indexed_word_boxes(boxes, max_items=220)
+                        snapshot_ms = round((time.perf_counter() - _t_snap) * 1000, 1)
                     finally:
                         await gemma.close()
                 if snapshot.strip():
@@ -2940,7 +2949,9 @@ async def ask_tutor_live_parallel(
                     use_prefetch = False
 
         if retrieval_task is not None:
+            _t_ret = time.perf_counter()
             _live_bundle = await retrieval_task
+            retrieval_wait_ms = round((time.perf_counter() - _t_ret) * 1000, 1)
             print(
                 f"[{_ts()}] [LIVE RETRIEVAL] status={_live_bundle.status} "
                 f"cache_hit={_live_bundle.cache_hit} vec={_live_bundle.vector_hits} "
@@ -3374,7 +3385,9 @@ async def ask_tutor_live_parallel(
     total_ms = round((time.perf_counter() - t_total) * 1000, 1)
     print(
         f"[{_ts()}] TOTAL={total_ms}ms "
-        f"(stt={stt_ms}ms | {vision_mode}={llm_ms}ms | "
+        f"(stt={stt_ms}ms | pf_wait={prefetch_wait_ms}ms | snap={snapshot_ms}ms | "
+        f"ocr={ocr_stage_ms}ms | ret_wait={retrieval_wait_ms}ms | "
+        f"{vision_mode}={llm_ms}ms | box={box_ms}ms | "
         f"tts_ttfa={tts_ttfa_ms}ms | tts_total={tts_ms}ms)",
         flush=True,
     )
