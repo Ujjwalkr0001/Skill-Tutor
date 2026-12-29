@@ -18,7 +18,13 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+
+# Install third-party dependencies in a cached layer invalidated only when pyproject.toml changes.
+COPY pyproject.toml README.md ./
+RUN python -c "import tomllib, subprocess, sys; deps = tomllib.load(open('pyproject.toml','rb'))['project']['dependencies']; subprocess.check_call([sys.executable,'-m','pip','install','setuptools>=68.0','wheel',*deps])"
+
+# Copy application source and runtime assets last so code edits reuse the cached dependency layer.
 COPY . .
-RUN pip install -e .
+RUN pip install --no-deps --no-build-isolation -e .
 
 CMD ["sh", "-c", "exec uvicorn backend.app.main:app --host 0.0.0.0 --port ${PORT:-10000} --workers 1 --timeout-keep-alive 15 --limit-concurrency 20"]
