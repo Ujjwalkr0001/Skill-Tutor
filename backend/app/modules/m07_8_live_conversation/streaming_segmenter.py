@@ -79,3 +79,29 @@ class StreamingTextSegmenter:
         leftover = self._buffer.strip()
         self._buffer = ""
         return leftover or None
+
+
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[।.?!])\s+")
+_SENTENCE_END_CHARS = (".", "!", "?", "।", '"', "'", "”", "’")
+
+
+def split_sentences(text: str) -> list[str]:
+    """Split text into complete sentences using Latin and Devanagari terminators."""
+    cleaned = " ".join((text or "").split()).strip()
+    if not cleaned:
+        return []
+    return [part.strip() for part in _SENTENCE_SPLIT_RE.split(cleaned) if part.strip()]
+
+
+def trim_to_sentence_boundary(text: str) -> str:
+    """Drop an incomplete trailing mid-word/mid-sentence fragment when earlier sentences exist."""
+    cleaned = " ".join((text or "").split()).strip()
+    if not cleaned or cleaned.endswith(_SENTENCE_END_CHARS):
+        return cleaned
+    parts = split_sentences(cleaned)
+    if len(parts) <= 1:
+        return cleaned
+    complete = [p for p in parts[:-1] if p.endswith(_SENTENCE_END_CHARS)]
+    if complete:
+        return " ".join(complete)
+    return cleaned

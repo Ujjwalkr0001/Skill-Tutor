@@ -3311,10 +3311,13 @@ async def ask_tutor_live_parallel(
 
     # Step 4: Low-latency Bulbul v4 Flash WebSocket TTS (fallback to Bulbul v3 REST only on error)
     from backend.app.modules.m07_8_live_conversation.incremental_tutor_stream import contains_json_fragment
+    from backend.app.modules.m07_8_live_conversation.streaming_segmenter import trim_to_sentence_boundary
     if contains_json_fragment(answer):
         flight.record(session_id, client_turn_id, "parser_failure", reason="json_fragment_blocked_before_fallback_tts", speech=answer)
         answer = ""
         ped_decision = None
+    if answer:
+        answer = trim_to_sentence_boundary(answer)
     audio_b64: str | None = None
     audio_mime = "audio/mpeg"
     tts_ttfa_ms: float | None = None
