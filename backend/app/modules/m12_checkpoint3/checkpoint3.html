@@ -1535,7 +1535,17 @@
       const resCard = document.getElementById("learnerResourcesCard");
       const resGrid = document.getElementById("learnerResGrid");
       const showAllBtn = document.getElementById("showAllResBtn");
-      const resources = (data.resources || []).filter(r => r && r.title && r.url);
+      const rawResources = (data.resources || []).filter(r => r && r.title && r.url);
+      const seenResUrls = new Set();
+      const seenResTitles = new Set();
+      const resources = rawResources.filter(r => {
+        const u = String(r.url).trim().toLowerCase().replace(/\/+$/, "");
+        const t = String(r.title).trim().toLowerCase().replace(/\s+/g, " ");
+        if ((u && seenResUrls.has(u)) || (t && seenResTitles.has(t))) return false;
+        if (u) seenResUrls.add(u);
+        if (t) seenResTitles.add(t);
+        return true;
+      });
       if (resCard && resGrid && showAllBtn) {
         if (!resources.length) {
           resCard.classList.add("hidden");
