@@ -1710,7 +1710,8 @@
               try {
                 const snap = await pollActiveSession();
                 if (snap?.context_acknowledged) {
-                  hint.textContent = `Active: ${snap.connection_stage} (${snap.session_id})`;
+                  hint.textContent = "Lesson is active.";
+                  prepStatus.textContent = `Active: ${snap.connection_stage} (${snap.session_id})`;
                 }
               } catch {
                 setConsoleState("OFFLINE", "offline");
