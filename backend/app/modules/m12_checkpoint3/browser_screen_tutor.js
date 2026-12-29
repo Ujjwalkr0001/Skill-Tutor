@@ -33,6 +33,9 @@ class BrowserScreenTutor {
     this.activeStreamSeq = 0;
     this.waitAction = false;
     this.waitActionLuma = null;
+    this.lastCheckedLuma = null;
+    this.lastActionCheckAt = 0;
+    this.pendingActionChange = false;
     this.actionTimer = null;
     this.actionInFlight = false;
     this.pendingStep = null;
@@ -416,8 +419,8 @@ class BrowserScreenTutor {
     if (!this.sessionId || !turnSeq || !seq) return;
     const body = new FormData();
     body.append("session_id", this.sessionId);
-    body.append("turn_seq", String(turnSeq));
-    body.append("phrase_seq", String(seq));
+    body.append("turn_id", String(turnSeq));
+    body.append("seq", String(seq));
     body.append("status", status);
     fetch("/api/v1/demo/playback-ack", { method: "POST", body }).catch(() => {});
   }
@@ -447,6 +450,8 @@ class BrowserScreenTutor {
   armActionCheck() {
     this.waitAction = true;
     this.waitActionLuma = this.sampleLuma();
+    this.lastCheckedLuma = this.waitActionLuma;
+    this.pendingActionChange = false;
     if (this.actionTimer) clearInterval(this.actionTimer);
     // Lightweight client-side luma check only: ZERO OCR / ZERO cloud calls until screen changes.
     this.actionTimer = setInterval(() => this.checkActionIfChanged(), 2000);
@@ -455,6 +460,8 @@ class BrowserScreenTutor {
   clearActionCheck() {
     this.waitAction = false;
     this.waitActionLuma = null;
+    this.lastCheckedLuma = null;
+    this.pendingActionChange = false;
     if (this.actionTimer) { clearInterval(this.actionTimer); this.actionTimer = null; }
   }
 
@@ -462,7 +469,25 @@ class BrowserScreenTutor {
     if (!this.waitAction || this.actionInFlight || this.paused || this.speechActive || this.voiceInFlight || this.tutorSpeaking || !this.sessionId) return;
     const cur = this.sampleLuma();
     if (!cur || !this.waitActionLuma) return;
-    if (this.lumaDiff(this.waitActionLuma, cur) < 0.025) return;
+    const diffFromBase = this.lumaDiff(this.waitActionLuma, cur);
+    const diffFromLast = this.lastCheckedLuma ? this.lumaDiff(this.lastCheckedLuma, cur) : diffFromBase;
+    // Ignore static screens and minor cursor-only jitter (< 0.012).
+    if (diffFromBase < 0.012) {
+      this.pendingActionChange = false;
+      return;
+    }
+    // Deduplicate already-checked identical states.
+    if (diffFromLast < 0.008) return;
+    // Debounce: require cooldown of 2500ms and confirmation across one tick for large shifts.
+    const now = performance.now();
+    if (diffFromBase > 0.12 && !this.pendingActionChange) {
+      this.pendingActionChange = true;
+      return;
+    }
+    if (now - this.lastActionCheckAt < 2500) return;
+    this.pendingActionChange = false;
+    this.lastActionCheckAt = now;
+    this.lastCheckedLuma = cur;
     this.actionInFlight = true;
     const sessionId = this.sessionId;
     try {

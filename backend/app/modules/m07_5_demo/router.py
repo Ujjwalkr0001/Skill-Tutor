@@ -2143,8 +2143,85 @@ async def ask_live_tutor_stream(
                     first_tts_start_t = time.perf_counter()
                 selected_ids = ev.target_ids if ev.needs_screen else []
                 anns = await _build_anns(selected_ids, ev.target_confident)
+                if (
+                    not anns
+                    and ev.needs_screen
+                    and ev.target_confident
+                    and latest_bytes
+                    and _os.getenv("LOW_MEMORY_MODE", "").lower() == "true"
+                    and not await request.is_disconnected()
+                ):
+                    from backend.app.providers.sarvam.gemma_vision_provider import (
+                        SarvamGemmaVisionProvider,
+                    )
+                    _cur_frame_hash = hashlib.sha256(latest_bytes).hexdigest()[:16]
+                    _gemma_loc = SarvamGemmaVisionProvider(settings=settings)
+                    try:
+                        _loc_label, _loc_box, _loc_ms = await _gemma_loc.locate_target_box_direct(
+                            image_bytes=latest_bytes,
+                            user_question=transcript,
+                            tutor_reply=ev.say_text,
+                            timeout_seconds=6.0,
+                        )
+                        if (
+                            _loc_box is not None
+                            and _loc_label
+                            and _val_box(
+                                _loc_box,
+                                "GEMMA_GPU_DIRECT",
+                                label=_loc_label,
+                                frame_hash=_cur_frame_hash,
+                                expected_frame_hash=_cur_frame_hash,
+                            )
+                            == "GROUNDED"
+                            and not await request.is_disconnected()
+                        ):
+                            _badge = str(_loc_label)[:24]
+                            anns.append(
+                                {
+                                    "annotation_type": "HIGHLIGHT",
+                                    "badge_label": _badge,
+                                    "normalized_box": {
+                                        "nx1": _loc_box[0],
+                                        "ny1": _loc_box[1],
+                                        "nx2": _loc_box[2],
+                                        "ny2": _loc_box[3],
+                                    },
+                                    "visual_style": {
+                                        "stroke": "#38bdf8",
+                                        "fill": "rgba(56, 189, 248, 0.20)",
+                                        "strokeWidth": 3,
+                                        "badgeLabel": _badge,
+                                    },
+                                }
+                            )
+                            print(
+                                f"[{_ts()}] [STREAM GEMMA GPU BOX] label={_badge!r} "
+                                f"box={_loc_box} ms={_loc_ms}",
+                                flush=True,
+                            )
+                    except Exception as _loc_exc:
+                        print(
+                            f"[{_ts()}] [STREAM GEMMA GPU BOX SKIP] {type(_loc_exc).__name__}",
+                            flush=True,
+                        )
+                    finally:
+                        await _gemma_loc.close()
                 all_anns.extend(anns)
                 spoken_text = sanitize_spoken_text(ev.say_text, selected_ids, id_map)
+                if not anns and spoken_text:
+                    import re as _re_hl
+                    spoken_text = _re_hl.sub(
+                        r"(?i)\b(i have highlighted|highlighted for you|i've highlighted)\b",
+                        "look at",
+                        spoken_text,
+                    ).strip()
+                    spoken_text = (
+                        spoken_text.replace("हाइलाइट कर दिया है", "देखें")
+                        .replace("हाइलाइट किया है", "देखें")
+                        .replace("हायलाइट केले आहे", "पहा")
+                        .replace("હાઇલાઇટ કર્યું છે", "જુઓ")
+                    )
                 if "?" in spoken_text or "؟" in spoken_text:
                     key = " ".join(unicodedata.normalize("NFKC", spoken_text).casefold().split())
                     previous = {
