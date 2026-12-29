@@ -609,7 +609,8 @@ async def switch_session_language(session_id: str, body: SwitchLanguageRequest) 
     from backend.app.modules.m12_checkpoint3.curriculum_localizer import localize_session_text
 
     new_lang = sess.compiled_lesson_context.language_config.teaching_language
-    await localize_session_text(sess, new_lang, get_settings())
+    if target_lang.lower() != "auto":
+        await localize_session_text(sess, new_lang, get_settings())
     print(
         f"[LANGUAGE SWITCH] session_id={sess.session_id} "
         f"new_lang={new_lang} "

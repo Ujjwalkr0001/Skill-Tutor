@@ -3262,13 +3262,14 @@ async def ask_tutor_live_parallel(
             answer = answer.replace("हायलाइट केले आहे", "पहा").replace("હાઇલાઇટ કર્યું છે", "જુઓ")
 
     # Apply model-decided REPLY_LANG / STYLE / LOCK strictly BEFORE TTS synthesis!
+    # Explicit UI selection (language_locked=True) always wins over STT/LLM guesses.
     if ped_decision is not None:
-        if ped_decision.language_lock == "UNLOCK":
+        if ped_decision.language_lock == "UNLOCK" and not active_lang_cfg.language_locked:
             active_lang_cfg.language_locked = False
         elif ped_decision.language_lock == "LOCK":
             active_lang_cfg.language_locked = True
         if ped_decision.reply_lang and ped_decision.reply_lang.upper() != "KEEP":
-            can_switch = not active_lang_cfg.language_locked or ped_decision.language_lock == "LOCK"
+            can_switch = not active_lang_cfg.language_locked
             if can_switch:
                 cand_code = _norm_lang(ped_decision.reply_lang)
                 if cand_code in _SUPPORTED_LANGS:

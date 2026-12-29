@@ -1119,6 +1119,10 @@ class TeachingSessionManager:
         if sess is None:
             raise KeyError(f"Teaching session '{session_id}' not found.")
         old_cfg = sess.compiled_lesson_context.language_config
+        if new_language.strip().lower() == "auto":
+            old_cfg.language_locked = False
+            sess.compiled_lesson_context.language_config = old_cfg
+            return sess
         new_cfg = resolve_language_config(
             teaching_language=new_language,
             learner_input_language=old_cfg.learner_input_language,
@@ -1126,6 +1130,7 @@ class TeachingSessionManager:
             target_learning_language=old_cfg.target_learning_language,
             code_switching_policy=old_cfg.code_switching_policy,
         )
+        new_cfg.language_locked = True
         sess.compiled_lesson_context.language_config = new_cfg
         sess.compiled_lesson_context.preferred_teaching_language = new_cfg.teaching_language
         return sess
