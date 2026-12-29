@@ -5,11 +5,27 @@
  */
 
 const { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, screen, shell } = require("electron");
+const crypto = require("crypto");
 const fs = require("fs");
+const http = require("http");
 const path = require("path");
 const { spawn } = require("child_process");
 const readline = require("readline");
 const { getApiBaseUrl } = require("./api-config");
+
+const ANNOTATION_ONLY =
+  process.env.HUNARVERSE_ANNOTATION_ONLY === "1" || process.argv.includes("--annotation-only");
+const BRIDGE_PORT = Number(process.env.HV_BRIDGE_PORT || 47831);
+const ALLOWED_ORIGINS = new Set([
+  "http://127.0.0.1:8000",
+  "http://localhost:8000",
+  "https://skill-tutor.onrender.com",
+  ...(process.env.HV_ALLOWED_ORIGIN ? [process.env.HV_ALLOWED_ORIGIN.trim()] : []),
+]);
+
+let bridgeServer = null;
+let bridgeSessionId = null;
+let bridgeToken = null;
 
 const STATE_FILE = path.join(app.getPath("userData"), "hunarverse-overlay-state.json");
 const COMPACT_SIZE = { width: 340, height: 84 };
@@ -266,19 +282,178 @@ ipcMain.handle("window:toggle-expand", (_event, expanded) => {
   saveWindowState(overlayWindow, expanded);
 });
 
+function renderNativeAnnotations(annotations = []) {
+  const list = Array.isArray(annotations) ? annotations : [];
+  if (!annotationWindow || annotationWindow.isDestroyed()) return false;
+  const geometry = list.find((item) => item?.capture_geometry)?.capture_geometry;
+  if (geometry?.display_id) {
+    const display = screen.getAllDisplays().find((item) => String(item.id) === String(geometry.display_id));
+    if (display) annotationWindow.setBounds(display.bounds);
+  }
+  if (list.length > 0) {
+    annotationWindow.setAlwaysOnTop(true, "floating");
+    annotationWindow.showInactive();
+  }
+  annotationWindow.webContents.send("annotations:render", list);
+  return true;
+}
+
+function validateBridgeAnnotations(rawList) {
+  if (!Array.isArray(rawList)) return null;
+  const out = [];
+  for (const item of rawList.slice(0, 12)) {
+    const nb = item?.normalized_box;
+    if (!nb) continue;
+    const nx1 = Number(nb.nx1);
+    const ny1 = Number(nb.ny1);
+    const nx2 = Number(nb.nx2);
+    const ny2 = Number(nb.ny2);
+    if (
+      !Number.isFinite(nx1) || !Number.isFinite(ny1) ||
+      !Number.isFinite(nx2) || !Number.isFinite(ny2) ||
+      nx1 < 0 || ny1 < 0 || nx2 > 1 || ny2 > 1 ||
+      nx2 <= nx1 || ny2 <= ny1
+    ) {
+      continue;
+    }
+    const label = String(item.badge_label || item.visual_style?.badgeLabel || "TARGET").slice(0, 24);
+    const displayId = item.display_id || item.capture_geometry?.display_id || null;
+    const display = displayId
+      ? screen.getAllDisplays().find((d) => String(d.id) === String(displayId))
+      : screen.getPrimaryDisplay();
+    out.push({
+      annotation_type: "HIGHLIGHT",
+      badge_label: label,
+      normalized_box: { nx1, ny1, nx2, ny2 },
+      capture_geometry: display
+        ? {
+            display_id: String(display.id),
+            scale_factor: Number(display.scaleFactor || 1),
+            origin: { x: Number(display.bounds.x), y: Number(display.bounds.y) },
+            display_size: { width: Number(display.bounds.width), height: Number(display.bounds.height) },
+          }
+        : undefined,
+      visual_style: {
+        stroke: String(item.visual_style?.stroke || "#38bdf8"),
+        fill: String(item.visual_style?.fill || "rgba(56, 189, 248, 0.20)"),
+        strokeWidth: Math.min(6, Math.max(2, Number(item.visual_style?.strokeWidth || 3))),
+        badgeLabel: label,
+      },
+    });
+  }
+  return out;
+}
+
+function readJsonBody(req, maxBytes = 65536) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        reject(new Error("payload_too_large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"));
+      } catch {
+        reject(new Error("invalid_json"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function startAnnotationBridge() {
+  if (bridgeServer) return;
+  bridgeServer = http.createServer(async (req, res) => {
+    const origin = String(req.headers.origin || "").trim();
+    if (origin && !ALLOWED_ORIGINS.has(origin)) {
+      res.writeHead(403, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: "origin_not_allowed" }));
+      return;
+    }
+    const corsHeaders = origin
+      ? {
+          "Access-Control-Allow-Origin": origin,
+          "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type,X-HV-Bridge-Token",
+          Vary: "Origin",
+        }
+      : {};
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, corsHeaders);
+      res.end();
+      return;
+    }
+    const send = (code, payload) => {
+      res.writeHead(code, { "Content-Type": "application/json", ...corsHeaders });
+      res.end(JSON.stringify(payload));
+    };
+    const urlPath = (req.url || "").split("?")[0];
+    try {
+      if (req.method === "GET" && urlPath === "/health") {
+        const primary = screen.getPrimaryDisplay();
+        const displays = screen.getAllDisplays().map((d) => ({
+          id: String(d.id),
+          bounds: d.bounds,
+          scaleFactor: Number(d.scaleFactor || 1),
+          primary: String(d.id) === String(primary.id),
+        }));
+        return send(200, {
+          ok: true,
+          mode: ANNOTATION_ONLY ? "annotation_only" : "standalone",
+          displays,
+        });
+      }
+      if (req.method === "POST" && urlPath === "/pair") {
+        const body = await readJsonBody(req);
+        const sid = String(body.session_id || "").trim();
+        if (!sid) return send(400, { ok: false, error: "session_id_required" });
+        bridgeSessionId = sid;
+        bridgeToken = crypto.randomBytes(24).toString("hex");
+        renderNativeAnnotations([]);
+        console.log(`[ANNOTATION BRIDGE] paired session=${sid} mode=${ANNOTATION_ONLY ? "annotation_only" : "standalone"}`);
+        return send(200, { ok: true, session_id: sid, bridge_token: bridgeToken });
+      }
+      const reqToken = String(req.headers["x-hv-bridge-token"] || "");
+      const body = req.method === "POST" ? await readJsonBody(req) : {};
+      const sid = String(body.session_id || "").trim();
+      if (!bridgeToken || !reqToken || reqToken !== bridgeToken || sid !== bridgeSessionId) {
+        return send(401, { ok: false, error: "invalid_bridge_token_or_session" });
+      }
+      if (req.method === "POST" && urlPath === "/annotations/render") {
+        const valid = validateBridgeAnnotations(body.annotations);
+        if (valid === null) return send(400, { ok: false, error: "invalid_annotations_schema" });
+        const rendered = renderNativeAnnotations(valid);
+        console.log(`[ANNOTATION BRIDGE] rendered count=${valid.length} ok=${rendered}`);
+        return send(200, { ok: rendered, count: valid.length });
+      }
+      if (req.method === "POST" && urlPath === "/annotations/clear") {
+        renderNativeAnnotations([]);
+        return send(200, { ok: true, count: 0 });
+      }
+      return send(404, { ok: false, error: "not_found" });
+    } catch (err) {
+      return send(400, { ok: false, error: err?.message || "bridge_error" });
+    }
+  });
+  bridgeServer.on("error", (err) => {
+    console.warn("[ANNOTATION BRIDGE] listen error:", err.message);
+  });
+  bridgeServer.listen(BRIDGE_PORT, "127.0.0.1", () => {
+    console.log(`[ANNOTATION BRIDGE] listening on http://127.0.0.1:${BRIDGE_PORT} mode=${ANNOTATION_ONLY ? "annotation_only" : "standalone"}`);
+  });
+}
+
 ipcMain.handle("annotations:update", (_event, annotations) => {
   const list = annotations || [];
   console.log("[ANNOTATION OVERLAY] update received:", JSON.stringify(list));
-  if (annotationWindow && !annotationWindow.isDestroyed()) {
-    const geometry = list.find((item) => item?.capture_geometry)?.capture_geometry;
-    if (geometry?.display_id) {
-      const display = screen.getAllDisplays().find((item) => String(item.id) === String(geometry.display_id));
-      if (display) annotationWindow.setBounds(display.bounds);
-    }
-    annotationWindow.setAlwaysOnTop(true, "floating");
-    annotationWindow.showInactive();
-    annotationWindow.webContents.send("annotations:render", list);
-  }
+  renderNativeAnnotations(list);
 });
 
 ipcMain.handle("annotations:clear", () => {
@@ -337,13 +512,22 @@ ipcMain.handle("window:quit", () => {
 });
 
 app.whenReady().then(() => {
-  startForegroundObserver();
-  createOverlayWindow();
   createAnnotationWindow();
-  registerShortcuts();
+  startAnnotationBridge();
+  if (!ANNOTATION_ONLY) {
+    startForegroundObserver();
+    createOverlayWindow();
+    registerShortcuts();
+  } else {
+    console.log("[ELECTRON] Started in ANNOTATION_ONLY mode (no tutor console, mic, OCR, STT, TTS, or LLM)");
+  }
 });
 
 app.on("will-quit", () => {
+  if (bridgeServer) {
+    bridgeServer.close();
+    bridgeServer = null;
+  }
   if (foregroundObserver && !foregroundObserver.killed) foregroundObserver.kill();
   globalShortcut.unregisterAll();
 });

@@ -41,6 +41,10 @@ class BrowserScreenTutor {
     this.prefetchInFlight = false;
     this.highlightsHidden = false;
     this.activeAnnotations = [];
+    this.bridgeUrl = "http://127.0.0.1:47831";
+    this.bridgeToken = null;
+    this.bridgeDisplayId = null;
+    this.bridgePairAttempted = false;
     this.pendingStep = null;
     if (this.previewWrap && typeof ResizeObserver !== "undefined") {
       this._annResizeObserver = new ResizeObserver(() => this._drawAnnotations());
@@ -130,6 +134,7 @@ class BrowserScreenTutor {
     } catch (error) {
       this.setMode("Mic blocked", "error", "Allow microphone access to ask questions by voice.");
     }
+    this.pairNativeAnnotationBridge(sessionId);
     if (this.generation === generation) {
       this.updateLesson(snapshot);
       // Periodic 4s /api/v1/rt/live-tick RapidOCR polling disabled (HV-024):
@@ -535,14 +540,90 @@ class BrowserScreenTutor {
     }
   }
 
+  async pairNativeAnnotationBridge(sessionId) {
+    if (!sessionId || this.bridgeToken) return false;
+    this.bridgePairAttempted = true;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 700);
+    try {
+      const hResp = await fetch(`${this.bridgeUrl}/health`, { signal: ctrl.signal });
+      if (!hResp.ok) return false;
+      const health = await hResp.json();
+      const primary = (health.displays || []).find(d => d.primary) || (health.displays || [])[0];
+      const pResp = await fetch(`${this.bridgeUrl}/pair`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sessionId }),
+        signal: ctrl.signal,
+      });
+      if (!pResp.ok) return false;
+      const paired = await pResp.json();
+      if (this.sessionId !== sessionId || !paired.bridge_token) return false;
+      this.bridgeToken = paired.bridge_token;
+      this.bridgeDisplayId = primary?.id || null;
+      this.detail.textContent = "Native desktop annotations connected";
+      return true;
+    } catch {
+      this.bridgeToken = null;
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async forwardAnnotationsToBridge(anns) {
+    if (!this.sessionId) return false;
+    if (!this.bridgeToken && !this.bridgePairAttempted) {
+      await this.pairNativeAnnotationBridge(this.sessionId);
+    }
+    if (!this.bridgeToken) return false;
+    try {
+      const resp = await fetch(`${this.bridgeUrl}/annotations/render`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-HV-Bridge-Token": this.bridgeToken,
+        },
+        body: JSON.stringify({
+          session_id: this.sessionId,
+          annotations: anns.map(a => ({
+            ...a,
+            display_id: a.display_id || this.bridgeDisplayId || undefined,
+          })),
+        }),
+      });
+      if (resp.status === 401) {
+        this.bridgeToken = null;
+        this.bridgePairAttempted = false;
+        return false;
+      }
+      return resp.ok;
+    } catch {
+      this.bridgeToken = null;
+      return false;
+    }
+  }
+
+  clearNativeAnnotationsBridge() {
+    if (!this.bridgeToken || !this.sessionId) return;
+    fetch(`${this.bridgeUrl}/annotations/clear`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-HV-Bridge-Token": this.bridgeToken,
+      },
+      body: JSON.stringify({ session_id: this.sessionId }),
+    }).catch(() => {});
+  }
+
   setHighlightsHidden(hidden) {
     this.highlightsHidden = Boolean(hidden);
     if (this.highlightsHidden) {
       if (this.previewWrap) this.previewWrap.classList.remove("has-annotations");
       this._clearCanvas();
+      this.clearNativeAnnotationsBridge();
     } else if (this.activeAnnotations.length) {
-      if (this.previewWrap) this.previewWrap.classList.add("has-annotations");
-      this._drawAnnotations();
+      this.renderAnnotations(this.activeAnnotations, false);
     }
   }
 
@@ -550,6 +631,7 @@ class BrowserScreenTutor {
     this.activeAnnotations = [];
     if (this.previewWrap) this.previewWrap.classList.remove("has-annotations");
     this._clearCanvas();
+    this.clearNativeAnnotationsBridge();
   }
 
   renderAnnotations(anns, clearExplicit = true) {
@@ -562,8 +644,16 @@ class BrowserScreenTutor {
     }
     this.activeAnnotations = valid;
     if (this.highlightsHidden) return;
-    if (this.previewWrap) this.previewWrap.classList.add("has-annotations");
-    this._drawAnnotations();
+    // Try native desktop overlay helper first; fall back to browser preview canvas if unavailable.
+    this.forwardAnnotationsToBridge(valid).then(sentNative => {
+      if (sentNative && this.previewWrap) {
+        this.previewWrap.classList.remove("has-annotations");
+        this._clearCanvas();
+      } else if (!this.highlightsHidden && this.activeAnnotations.length) {
+        if (this.previewWrap) this.previewWrap.classList.add("has-annotations");
+        this._drawAnnotations();
+      }
+    });
   }
 
   _clearCanvas() {
@@ -836,6 +926,9 @@ class BrowserScreenTutor {
     this.timer = null;
     this.clearActionCheck();
     this.clearAnnotations();
+    this.bridgeToken = null;
+    this.bridgeDisplayId = null;
+    this.bridgePairAttempted = false;
     if (this.activeStreamSeq > 0 && this.activeStreamTurnSeq > 0) {
       this.sendPlaybackAck(this.activeStreamTurnSeq, this.activeStreamSeq, "interrupted");
       this.activeStreamSeq = 0;
