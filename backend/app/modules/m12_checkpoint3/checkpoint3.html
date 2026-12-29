@@ -1172,6 +1172,14 @@
 
     function appendChat(role, text) {
       if (!text) return;
+      const normalized = String(text).trim().replace(/\s+/g, " ");
+      if (!normalized) return;
+      // Deduplicate consecutive identical messages (e.g. lesson start greeting from render + tutor + poll).
+      if (role !== "note") {
+        const prevBubbles = chatList.querySelectorAll(`.bubble.${role}`);
+        const last = prevBubbles[prevBubbles.length - 1];
+        if (last && last.textContent.trim().replace(/\s+/g, " ") === normalized) return;
+      }
       const existingNote = chatList.querySelector(".bubble.note");
       if (existingNote) existingNote.remove();
       const div = document.createElement("div");
