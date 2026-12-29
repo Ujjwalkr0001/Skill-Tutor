@@ -225,7 +225,11 @@ async def test_incomplete_and_deleted_artifact_invalidation(tmp_path: Path) -> N
             is None
         )
         await cache.save(
-            "Embroidery", "beginner", True, _sample_payload(video_id="vid1", discovered=3)
+            "Embroidery",
+            "beginner",
+            True,
+            _sample_payload(video_id="vid1", discovered=3),
+            preferred_language="hi-IN",
         )
         ok_res = await cache.lookup("Embroidery", "l1", "hi-IN", "beginner", True, vid_root)
         assert ok_res.status == "EXACT_HIT"

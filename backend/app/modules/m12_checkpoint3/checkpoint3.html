@@ -1375,7 +1375,7 @@
           body: JSON.stringify({
             session_id: activeSessionId || "cp3_console",
             question: q,
-            language: langSelect.value || "hi-IN",
+            language: langSelect.value,
           }),
         });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);

@@ -79,11 +79,18 @@ def _cosine_similarity(a: list[float], b: list[float]) -> float:
     return dot / (na * nb)
 
 
+def _default_lang() -> str:
+    """Return the single configured default teaching language code."""
+    from backend.app.core.config import get_settings
+
+    return (get_settings().default_teaching_language or "en-IN").strip().lower()
+
+
 def compute_goal_key(
     raw_goal: str,
     proficiency_level: str,
     acquire_video: bool,
-    preferred_language: str = "hi-IN",
+    preferred_language: str | None = None,
 ) -> str:
     """
     Input:
@@ -102,7 +109,7 @@ def compute_goal_key(
     Edge Cases Considered:
         - Case/whitespace normalized.
     """
-    lang_norm = (preferred_language or "hi-IN").strip().lower()
+    lang_norm = (preferred_language or _default_lang()).strip().lower()
     raw = (
         f"{raw_goal.strip().lower()}|{proficiency_level.strip().lower()}"
         f"|{bool(acquire_video)}|{lang_norm}"
@@ -438,7 +445,7 @@ class SkillPrepCache:
 
         best_key: str | None = None
         best_sim = -1.0
-        req_lang_norm = (preferred_language or "hi-IN").strip().lower()
+        req_lang_norm = (preferred_language or _default_lang()).strip().lower()
         req_prof = proficiency_level.strip().lower()
         for k, meta in index.items():
             cached_lang = str(meta.get("preferred_language", "")).strip().lower()
@@ -525,7 +532,7 @@ class SkillPrepCache:
         proficiency_level: str,
         acquire_video: bool,
         payload: dict[str, Any],
-        preferred_language: str = "hi-IN",
+        preferred_language: str | None = None,
     ) -> str | None:
         """
         Input:
@@ -549,7 +556,7 @@ class SkillPrepCache:
         counts = payload.get("counts") or {}
         if int(counts.get("discovered", 0)) <= 0:
             return None
-        lang_norm = (preferred_language or "hi-IN").strip().lower()
+        lang_norm = (preferred_language or _default_lang()).strip().lower()
         key = compute_goal_key(raw_goal, proficiency_level, acquire_video, lang_norm)
         emb = await _embed_goal_optional(raw_goal)
         canonical_topic = await _extract_canonical_topic(raw_goal)
