@@ -8,7 +8,6 @@ import os
 import uuid
 from pathlib import Path
 
-import faiss
 import numpy as np
 
 from backend.app.core.exceptions import ValidationError
@@ -80,6 +79,8 @@ def build_and_publish_faiss_index(
         - Isolates every learner/goal in its own dedicated FAISS index file.
         - Handles empty `unit_ids` by publishing a valid zero-vector index.
     """
+    import faiss
+
     if vectors.shape[0] != len(unit_ids):
         raise ValidationError(
             message="Vector count must match unit_ids length.",
@@ -158,6 +159,8 @@ def search_faiss_index(
     """
     if manifest.vector_count == 0:
         return []
+
+    import faiss
 
     index_path = (root_dir.resolve() / manifest.storage_key).resolve()
     ids_path = index_path.with_name(index_path.stem + "_ids.json")

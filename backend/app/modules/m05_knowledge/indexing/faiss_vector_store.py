@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 
-import faiss
 import numpy as np
 
 from backend.app.core.exceptions import ValidationError
@@ -98,6 +97,8 @@ class FAISSVectorStore:
         Edge Cases Considered:
             - Handles empty record sets safely by persisting a zero-count FAISS index.
         """
+        import faiss
+
         spec = self._specs[collection_name]
         records = list(self._records[collection_name].values())
         col_dir = self._base_dir / collection_name
@@ -261,6 +262,8 @@ class FAISSVectorStore:
                 message="Query vector dimension mismatch.",
                 details={"expected_dim": str(dim)},
             )
+
+        import faiss
 
         matrix = np.ascontiguousarray([c.vector for c in candidates], dtype=np.float32)
         q_mat = np.ascontiguousarray([request.query_vector], dtype=np.float32)

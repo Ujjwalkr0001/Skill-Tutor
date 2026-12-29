@@ -7,8 +7,6 @@ import os
 import uuid
 from pathlib import Path
 
-import faiss
-
 from backend.app.core.exceptions import ValidationError
 from backend.app.modules.m05_knowledge.indexing.vector_store_factory import (
     build_mandatory_tenant_filter,
@@ -61,6 +59,8 @@ def load_existing_faiss_embeddings(
             message="FAISS index files required for migration are missing.",
             details={"storage_key": manifest.storage_key},
         )
+
+    import faiss
 
     index = faiss.read_index(str(index_path))
     unit_ids: list[str] = json.loads(ids_path.read_text(encoding="utf-8"))
