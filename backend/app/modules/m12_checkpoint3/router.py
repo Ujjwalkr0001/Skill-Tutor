@@ -777,7 +777,7 @@ async def handle_session_action(session_id: str, body: SessionActionRequest) -> 
         elif act == "resume":
             SESSION_MANAGER.set_status(session_id, TeachingState.WAITING_FOR_ACTION, "ACTIVE")
         elif act == "stop":
-            SESSION_MANAGER.set_status(session_id, TeachingState.LESSON_COMPLETED, "STOPPED")
+            SESSION_MANAGER.set_status(session_id, TeachingState.STOPPED, "STOPPED")
         else:
             raise HTTPException(status_code=400, detail=f"Unsupported action: {body.action}")
     except KeyError as exc:
