@@ -2162,8 +2162,11 @@ async def ask_live_tutor_stream(
             _last_ann_meta = _LAST_ANNOTATED_TARGET.get(session_id) or {}
             _frame_status_line = (
                 f"Live screen frame: AVAILABLE (hash={_cur_turn_frame_hash}). "
-                "On-screen highlighting: ENABLED. Never claim you cannot see, mark, or highlight the screen; "
-                "name the exact visible UI element naturally when guiding.\n"
+                "On-screen highlighting: ENABLED. A dedicated visual locator searches the live frame "
+                "in parallel for any button, tab, or icon the learner asks to locate/mark — even if it is "
+                "omitted from the brief screen summary. NEVER say \"I don't see <item>\" or \"I'm not marking "
+                "anything on your screen\" or \"I don't know where that icon is\"; neutrally guide the learner "
+                "to look at the requested control.\n"
                 + (
                     f"Last annotated target: '{_last_ann_meta.get('label')}' "
                     f"(same_frame={_last_ann_meta.get('frame_hash') == _cur_turn_frame_hash}).\n"
