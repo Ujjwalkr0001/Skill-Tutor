@@ -57,6 +57,7 @@ _ACTIVITY_TRACKER = ActivityTracker()
 # Speech-start prefetch cache: {session_id: (mono_ts, frame_hash, snapshot, id_map, id_text)}
 _PREFETCH_CACHE: dict[str, tuple[float, str, str, dict[str, dict[str, object]], str]] = {}
 _PREFETCH_LUMA: dict[str, list[float]] = {}
+_LAST_ANNOTATED_TARGET: dict[str, dict[str, object]] = {}
 _PREFETCH_TASKS: dict[str, asyncio.Task[tuple[str, list[dict[str, object]], float, float]]] = {}
 _PLAYBACK_ACKS: dict[str, dict[str, object]] = {}
 _STT_WS_SESSIONS: set[str] = set()
@@ -1975,9 +1976,24 @@ async def ask_live_tutor_stream(
                 }
             )
 
+            _cur_turn_frame_hash = hashlib.sha256(latest_bytes).hexdigest()[:16] if latest_bytes else ""
+            _last_ann_meta = _LAST_ANNOTATED_TARGET.get(session_id) or {}
+            _frame_status_line = (
+                f"Live screen frame: AVAILABLE (hash={_cur_turn_frame_hash}). "
+                "Do NOT claim you cannot see the screen when this frame is available.\n"
+                + (
+                    f"Last annotated target: '{_last_ann_meta.get('label')}' "
+                    f"(same_frame={_last_ann_meta.get('frame_hash') == _cur_turn_frame_hash}).\n"
+                    if _last_ann_meta.get("label")
+                    else ""
+                )
+                if latest_bytes
+                else "Live screen frame: UNAVAILABLE.\n"
+            )
             sys_prompt = _build_ped_prompt(lang_desc)
             user_prompt = (
                 (f"{shared_ctx}\n\n" if shared_ctx else "")
+                + _frame_status_line
                 + f"Language state: current={effective_lang}, "
                 f"style={active_lang_cfg.current_style}, "
                 f"locked={active_lang_cfg.language_locked}, "
@@ -2161,10 +2177,25 @@ async def ask_live_tutor_stream(
                 # evidence (ev.needs_screen=True) and OCR gave no grounded boxes, run bounded
                 # visual grounding ONCE per frame/target (deduped by _grounded_frame_keys).
                 _cur_frame_hash = hashlib.sha256(latest_bytes).hexdigest()[:16] if latest_bytes else ""
+                _last_ann = _LAST_ANNOTATED_TARGET.get(session_id) or {}
+                _repeat_mark = bool(
+                    _last_ann.get("label")
+                    and re.search(
+                        r"(?i)(again|repeat|mark|highlight|show|dikha|phir|dobara|फिर|दोबारा|फરી)",
+                        transcript,
+                    )
+                )
+                # Reuse last validated annotation on identical frame for follow-up requests (zero extra Gemma call).
+                if not anns and _repeat_mark and _last_ann.get("frame_hash") == _cur_frame_hash and _last_ann.get("anns"):
+                    anns = list(_last_ann["anns"])
+                    print(
+                        f"[{_ts()}] [STREAM ANN REUSE] label={_last_ann.get('label')!r} hash={_cur_frame_hash}",
+                        flush=True,
+                    )
                 _g_dedupe_key = (_cur_frame_hash, " ".join((ev.say_text or transcript).lower().split())[:120])
                 _need_visual_grounding = (
                     not anns
-                    and bool(ev.needs_screen)
+                    and (bool(ev.needs_screen) or _repeat_mark)
                     and bool(latest_bytes)
                     and _g_dedupe_key not in _grounded_frame_keys
                 )
@@ -2225,6 +2256,12 @@ async def ask_live_tutor_stream(
                         )
                     finally:
                         await _gemma_loc.close()
+                if anns and _cur_frame_hash:
+                    _LAST_ANNOTATED_TARGET[session_id] = {
+                        "label": str(anns[0].get("badge_label") or ""),
+                        "frame_hash": _cur_frame_hash,
+                        "anns": list(anns),
+                    }
                 all_anns.extend(anns)
                 spoken_text = sanitize_spoken_text(ev.say_text, selected_ids, id_map)
                 if not anns and spoken_text:

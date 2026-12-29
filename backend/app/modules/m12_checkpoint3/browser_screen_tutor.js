@@ -43,8 +43,8 @@ class BrowserScreenTutor {
     this.activeAnnotations = [];
     this.bridgeUrl = "http://127.0.0.1:47831";
     this.bridgeToken = null;
+    this.bridgeSessionId = null;
     this.bridgeDisplayId = null;
-    this.bridgePairAttempted = false;
     this.pendingStep = null;
     if (this.previewWrap && typeof ResizeObserver !== "undefined") {
       this._annResizeObserver = new ResizeObserver(() => this._drawAnnotations());
@@ -540,11 +540,13 @@ class BrowserScreenTutor {
     }
   }
 
-  async pairNativeAnnotationBridge(sessionId) {
-    if (!sessionId || this.bridgeToken) return false;
-    this.bridgePairAttempted = true;
+  async pairNativeAnnotationBridge(sessionId, force = false) {
+    if (!sessionId) return false;
+    if (!force && this.bridgeToken && this.bridgeSessionId === sessionId) return true;
+    this.bridgeToken = null;
+    this.bridgeSessionId = null;
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 700);
+    const timer = setTimeout(() => ctrl.abort(), 800);
     try {
       const hResp = await fetch(`${this.bridgeUrl}/health`, { signal: ctrl.signal });
       if (!hResp.ok) return false;
@@ -560,11 +562,14 @@ class BrowserScreenTutor {
       const paired = await pResp.json();
       if (this.sessionId !== sessionId || !paired.bridge_token) return false;
       this.bridgeToken = paired.bridge_token;
+      this.bridgeSessionId = sessionId;
       this.bridgeDisplayId = primary?.id || null;
       this.detail.textContent = "Native desktop annotations connected";
+      console.info(`[HV-027 BRIDGE] paired session=${sessionId} display=${this.bridgeDisplayId}`);
       return true;
     } catch {
       this.bridgeToken = null;
+      this.bridgeSessionId = null;
       return false;
     } finally {
       clearTimeout(timer);
@@ -573,35 +578,42 @@ class BrowserScreenTutor {
 
   async forwardAnnotationsToBridge(anns) {
     if (!this.sessionId) return false;
-    if (!this.bridgeToken && !this.bridgePairAttempted) {
-      await this.pairNativeAnnotationBridge(this.sessionId);
-    }
-    if (!this.bridgeToken) return false;
-    try {
-      const resp = await fetch(`${this.bridgeUrl}/annotations/render`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-HV-Bridge-Token": this.bridgeToken,
-        },
-        body: JSON.stringify({
-          session_id: this.sessionId,
-          annotations: anns.map(a => ({
-            ...a,
-            display_id: a.display_id || this.bridgeDisplayId || undefined,
-          })),
-        }),
-      });
-      if (resp.status === 401) {
-        this.bridgeToken = null;
-        this.bridgePairAttempted = false;
-        return false;
+    const sid = this.sessionId;
+    const payload = JSON.stringify({
+      session_id: sid,
+      annotations: anns.map(a => ({
+        ...a,
+        display_id: a.display_id || this.bridgeDisplayId || undefined,
+      })),
+    });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (!this.bridgeToken || this.bridgeSessionId !== sid) {
+        const paired = await this.pairNativeAnnotationBridge(sid, attempt > 0);
+        if (!paired) return false;
       }
-      return resp.ok;
-    } catch {
-      this.bridgeToken = null;
-      return false;
+      try {
+        const resp = await fetch(`${this.bridgeUrl}/annotations/render`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-HV-Bridge-Token": this.bridgeToken,
+          },
+          body: payload,
+        });
+        if (resp.ok) {
+          console.info(`[HV-027 BRIDGE] rendered count=${anns.length} session=${sid}`);
+          return true;
+        }
+        // Auth/session mismatch (e.g. helper restarted) -> re-pair once.
+        this.bridgeToken = null;
+        this.bridgeSessionId = null;
+      } catch {
+        this.bridgeToken = null;
+        this.bridgeSessionId = null;
+      }
     }
+    this.detail.textContent = "Using browser preview annotations";
+    return false;
   }
 
   clearNativeAnnotationsBridge() {
@@ -927,8 +939,8 @@ class BrowserScreenTutor {
     this.clearActionCheck();
     this.clearAnnotations();
     this.bridgeToken = null;
+    this.bridgeSessionId = null;
     this.bridgeDisplayId = null;
-    this.bridgePairAttempted = false;
     if (this.activeStreamSeq > 0 && this.activeStreamTurnSeq > 0) {
       this.sendPlaybackAck(this.activeStreamTurnSeq, this.activeStreamSeq, "interrupted");
       this.activeStreamSeq = 0;
